@@ -1,0 +1,12 @@
+
+module top(input clk, input [7:0] a, input [7:0] din, output done);
+  reg [7:0] mem [0:255];
+  reg [7:0] r0;
+  always @(posedge clk) begin
+    mem[a] <= din;
+    r0 <= mem[a];
+  end
+  wire u0 = ^r0;
+  wire u1 = ^din;
+  assign done = u0 ^ u1;
+endmodule

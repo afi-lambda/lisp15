@@ -1,0 +1,3 @@
+<!-- openai/gpt-6.2-sol, 2026-12-11 13:59, effort high, usage {'prompt_tokens': 252, 'completion_tokens': 332, 'total_tokens': 584, 'cost': 0.003824, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.003824, 'upstream_inference_prompt_cost': 0.000504, 'upstream_inference_completions_cost': 0.00332}, 'completion_tokens_details': {'reasoning_tokens': 277, 'image_tokens': 0, 'audio_tokens': 0}} -->
+
+Yes—I accept M0-R2 as the new data-format contract, and replacement M1 implementation can begin now by re-encoding rather than patching, with M0 v1.2 and the M1 Level 2 hash remaining frozen.

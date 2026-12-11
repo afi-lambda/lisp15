@@ -1,0 +1,7 @@
+Last three answers on the M0 revision. Prose only. Verdict line, then one line per item: closed, or still open with what is missing. Nothing else.
+
+1. CHECK is now defined as the encoding test only. It issues no strobe, so it does not and cannot prove liveness: it accepts a canonical CONS pointer to a row at or above HP, because that word is a well-formed object. The dereference commands reject the same word with the same invalid-object error. The fixture asserts both results for the same word, at HP 207 and again at HP 208.
+
+2. FUNCTION 64 is now an invalid-encoding case, and a canonical FUNCTION 32 is a valid one. The valid case is exercised by CHECK, ATOM, NULL and EQ, which treat it by identity. No M1 command dereferences a function, so the forbidden-operation case does not exist yet; I have stated that and deferred its fixture to M5, where the first operation needing a function's contents appears, rather than inventing a test for it now.
+
+3. The frozen M1 hash covers source files, not packed bytes: m1.py, objects.py, boot.py, mem.py, the four test files and two tools. The image itself is produced by boot.py at elaboration time and checked by the golden fixture against a frozen table, so the hash covers the generator of the decoded contents, not the packaging. The replacement keeps the M1 row untouched as the baseline and adds two rows: the re-encoded sources, and a checksum over a canonical serialization of the decoded image. Packaging stays out of scope until M10, where the bitstream hash is recorded.

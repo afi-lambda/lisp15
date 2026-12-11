@@ -1,0 +1,7 @@
+<!-- openai/gpt-6.2-sol, 2026-12-09 14:52, effort high, usage {'prompt_tokens': 577, 'completion_tokens': 557, 'total_tokens': 1134, 'cost': 0.006724, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.006724, 'upstream_inference_prompt_cost': 0.001154, 'upstream_inference_completions_cost': 0.00557}, 'completion_tokens_details': {'reasoning_tokens': 317, 'image_tokens': 0, 'audio_tokens': 0}} -->
+
+**Verdict: Accept M1 at Level 2.** The 37 passing tests, the isolated HEAP-05 pass, and the independent Verilator timing simulation demonstrate initialized reads and one-cycle read latency in the emitted RTL. They do not verify the EBR-mapped image. The accepted test plan assigns that verification to Level 3, so this verdict supersedes the earlier requirement to demonstrate it before closing M1.
+
+**M10 remains gated on hardware readback and timing.** Record the hash of the programmed bitstream and check HP before and after the first CONS, the returned object and heap cell 207, all 26 symbol records and names at full width, and the planned heap sample. Explicitly verify one-cycle read latency on that same image; correct values alone do not establish timing.
+
+**The worksheet correction is adequate.** DP16KD supports ×1, ×2, ×4, ×9, and ×18 per true dual port. ×36 is a wide pseudo-dual-port organization using both port resources, not a width available on either independent DP16KD port. ×72 is not a mode of a single EBR.

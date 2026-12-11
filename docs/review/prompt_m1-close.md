@@ -1,0 +1,13 @@
+You are the acceptance reviewer for milestone M1 of an FPGA LISP 1.5 implementation on a Lattice ECP5 LFE5U-25F. Prose only, no code. Give a verdict and a short justification.
+
+Prior verdicts, restated because you keep no memory between calls: you accepted M0 v1.2. You rejected M1 on four blockers and later said M1 remains rejected until initialized readback and read latency are demonstrated on the EBR-mapped image. You also said blockers 1, 2 and 4 were closed, that you preferred a harness-only behavioural primitive model over making the boot regions writable, and that a validated primitive-level simulation or an equivalent hardware readback would count.
+
+State now. The test plan, which you reviewed and accepted as part of the design set, assigns "Memory initialization" to Level 3 (FPGA validation) and section 14 (M10, FPGA integration). Level 1 and 2 are the reference model and the Amaranth simulation. M1 is a Level 2 milestone.
+
+Evidence in hand: 37 tests pass; HEAP-05 passes alone first; the emitted Verilog passes an independent Verilator binary-timing simulation that checks HP=207, the first CONS object 0x100000CF with HP=208, cell 207, symbol record 1, name 1, name 22 at full width, and the one-cycle read latency.
+
+Evidence not in hand, and why: the mapped image cannot be simulated with the installed toolchain because the vendor DP16KD model is a parameter-only stub, and yosys eliminates constant bits and packs the rest, so the stored words are a content-dependent projection. I measured the primitive layout on pseudorandom memories in the 4, 9, 18 and 36 bit modes and it is regular, but building a trustworthy model of the packed M1 image is open-ended.
+
+Proposal: close M1 on the Level 1-2 evidence above, and carry primitive-level readback to M10 as an explicit Level 3 gate, where hardware exists: program the bitstream, run the boot sequence, read back HP, the first CONS object, the 26 symbol records, the 26 names and a sample of heap cells, with the bitstream hash recorded against the checked image.
+
+Questions: do you accept M1 on that basis, with the readback gate moved to M10 where the test plan already puts memory initialization? If not, say exactly what the M1 gate requires that the M10 gate would not, and why the split is wrong. Also state whether the worksheet correction (DP16KD x1..x18 per port, x36 as a wide organisation using both ports, x72 not a mode) is adequate.

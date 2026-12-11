@@ -1,0 +1,5 @@
+Acceptance question on the M0 revision, after your three rounds of findings, all of which you have now marked closed.
+
+The document under review is docs/m0/M0-R2-data-formats.md: 18-bit tagged objects, 36-bit cons rows from two parallel 18-bit banks, row-index pointers with reserved bits rejected, NIL as SYMBOL 0 and T as SYMBOL 1, encoding validity separated from liveness with CHECK as an encoding test, BOXED and SPECIAL invalid at M1, boxed 32-bit integers reserved for the arithmetic milestone, a symbol record without a length field, a 144-bit name entry that owns the length, a 90-bit frame, 17 blocks at M1 and 18 with the provisional box store, host port q widened to 144, and the revised 21-row M1 fixture table. The accepted M0 v1.2 and the M1 Level 2 hash stay frozen; the replacement is re-encoded, not patched.
+
+Answer in one line: do you accept this revision as the new data-format contract, and does implementation of the replacement M1 begin now, or is there a condition attached? If a condition, state it in one sentence.

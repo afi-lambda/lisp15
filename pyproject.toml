@@ -1,0 +1,10 @@
+[project]
+name = "lisp15"
+version = "0.1.0"
+description = "LISP 1.5 FPGA machine - M1 objects and heap"
+requires-python = ">=3.11"
+dependencies = ["amaranth==0.5.8"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

@@ -1,0 +1,409 @@
+# Design-review notes — LISP 1.5 FPGA v0.1 documents
+
+Round 1: `openai/gpt-6.2-sol`, reasoning effort high, 2026-12-08 18:28–18:32.
+prompt 8099 tok, completion 10284 tok (reasoning 6516), cost $0.123, ~4 min.
+Files: `prompt_design-review.md` (as sent, never repaired), `advice_design-review.md`.
+
+## a. What the brief got wrong
+
+1. **M9 / SP width — brief wrong.** A stack *count* of 0..512 needs 10 bits; 512
+   frame *addresses* need 9. There is no capacity contradiction unless SP is an
+   index. The documents only leave the convention unstated. Source: reviewer §2,
+   re-read of arch §5–6 and test plan §6 ("stack exhaustion").
+2. **M11 / EBR — overstated.** 14.22 is bit-equivalence, not a block count. Usable
+   capacity depends on legal 18 Kb modes and packing: 15 blocks → 9 left (20.25 KiB raw),
+   a 16×4-bit deep mapping → 8 left (18 KiB). It is a budgeting risk, not a demonstrated
+   overrun. PNAME storage remains genuinely unsized.
+3. **F2 / EQ on numbers — overstated.** The manual says numbers "are not stored
+   uniquely"; that is a fact about representation, not a normative rule that
+   `(EQ 1 1)` must be NIL. The empirical 1962 result is NIL, but the correct requirement
+   is "identity is unreliable for numbers", and the profile must state its own rule.
+   Do not force boxing, and do not legislate NIL.
+4. **F3 / atom CAR-CD​R — overstated.** CDR-of-symbol → property list is implementable
+   from symbol metadata without a 704 atom header. Only CAR-of-atom is undefined and
+   should be a controlled error.
+5. **F4 / NIL — overstated.** A distinguished tag is acceptable if NIL still
+   participates in symbol and property operations. Reviewer prefers an ordinary
+   interned symbol record; either is a profile choice.
+6. **M10 — overstated.** The "additional types" rule does not literally cover tags
+   already in the initial table. CHARACTER and SPECIAL need to be marked reserved or
+   removed, not justified.
+7. **M12 — no basis for "too small".** 256 microcode words cannot be judged without a
+   microcode-vs-dedicated-hardware partition. Treat as an unvalidated target.
+8. **M13 — no workload given.** Bounded programs can be useful; only unbounded
+   pre-GC sessions are ruled out. "Not credible" was unsupported.
+9. **M15 — overstated.** Frame-kind maps or uniformly tagged live slots are viable.
+   The gap is the missing contract, not impossibility.
+10. **N6 — 25 MHz is enough** for 25 clocks/bit at 1 Mbaud; 115200 is a house
+    convention, not a document requirement.
+11. **N7 — file count is not coverage.** Three files can cover seven responsibilities.
+12. **N8 — dates/changelog/standalone matrix are not implementation gates.** Owner and
+    cross-references are worth adding; the rest is out of scope for v0.1.
+13. **X1 — "circular" misidentifies it.** Independent Python and RTL implementations
+    make the differential non-circular; what it establishes is conformance to the
+    model, not to the historical system.
+
+## b. What the answer could not know
+
+- No repository, code, or measurements were available; it reviewed the text only and
+  said so indirectly by refusing implementation-fit claims (§8 closing sentence).
+- It declined to settle 1962 SETQ/GO/RETURN provenance and said an RPI preface is not
+  evidence that the 1962 system lacked SETQ.
+- It treated the reconstructed listing as a resolver of implementation details, not as
+  automatically normative.
+- EBR packing cannot be settled by argument; it needs a width/depth/port worksheet and
+  one memory-wrapper synthesis probe.
+
+## c. New defects the answer supplied
+
+- **HP is 12 bits, so it cannot encode next-free = 4096.** The exhaustion boundary needs
+  an explicit full flag or a wider counter; otherwise the boundary test exercises
+  wraparound, not exhaustion.
+- **PC is 8 bits and fall-through past the last microcode word is undefined.**
+- **FEXPR's second formal must bind the caller's a-list *before* extension.**
+  The brief had only "caller's a-list".
+- **Error recovery is untested.** A controlled error may leave the continuation stack
+  dirty, so the next request fails without a visible crash. Add one board gate:
+  success → forced evaluator error → success in the same session, checking that
+  pre-existing globals retain their values.
+- **EVALQUOTE smoke framing.** Under the two-object top level the smoke request is
+  `CAR ((A B C))` → `A`, not the single expression `(QUOTE (HELLO WORLD))`.
+
+## d. Disposition of the brief's proposed fixes
+
+Adopted:
+- F1 two-object terminal protocol (function S-expression + argument list), ordinary
+  arguments passed as values with no inserted QUOTE forms.
+- F5 APVAL wins over a-list even when its value is NIL.
+- F6 FEXPR with exactly two formals.
+- F3 CDR-of-symbol returns the property list as a proper list of alternating
+  indicators and values; PNAME as a list of ASCII character-code integers (declared
+  deviation where programs inspect historical encodings); CAR-of-atom and
+  CDR-of-integer signal invalid-operand errors.
+- F4 NIL is one canonical interned symbol named NIL with a read-only APVAL of NIL,
+  and the same object is false and the empty list.
+- M8 milestone renumber; M14 bounded name set or reset policy; M16 test fixes;
+  X2 named fixtures with expected values; X1 golden vectors gated per feature.
+
+Reversed / softened:
+- No integer boxing and no blanket "integer EQ returns NIL".
+- Do not require READ to parse `fn(args)` as one unit; keep READ single-object and
+  give the pair to the terminal.
+- Do not treat NIL retagging as a compatibility requirement.
+
+Parked:
+- EBR packing until a width/depth/port/latency worksheet exists plus one memory-wrapper
+  synthesis probe.
+- Microcode sizing until a microcode-vs-hardware partition exists.
+
+## e. Publication sentence
+
+The sentence in the brief was rejected ("sound" too strong; SP width not a
+contradiction; "circular" misidentifies the oracle problem). Replacement to use:
+
+> The v0.1 documents outline a plausible architecture but do not yet establish
+> implementation readiness: several Lisp 1.5 behaviors lack explicit, testable
+> contracts, the GC milestone is numbered inconsistently, the stack-pointer convention
+> is unstated, and the test plan does not require independent historical validation of
+> the Python oracle.
+
+
+## Round 2 — delta review of v0.2
+
+`openai/gpt-6.2-sol`, effort high, 2026-12-08 18:40.
+prompt 5831 tok, completion 4480 tok (reasoning 4099), cost $0.059, ~2 min.
+Files: `prompt_delta-review.md`, `advice_delta-review.md`, `delta-v0.2.diff`,
+`before/` (v0.1 copies).
+
+Verdict: apply with the listed changes. Two changes were listed and both were
+applied verbatim from the answer (§1 and §4):
+
+1. M10's last sentence said a single top-level S-expression is a reader error.
+   Replaced with the reviewer's wording: after reading the function object the
+   terminal waits for the argument list; if input ends first it reports an
+   incomplete EVALQUOTE request, not a reader error.
+2. M16 was only partly fixed: the M5 arithmetic fixture was deleted but no M8
+   replacement existed. Added the M8 fixture `(LAMBDA (X) (PLUS X 1))` applied
+   to `(41)` -> 42.
+
+Confirmed by the delta review: no contradiction among the six decisions (D1
+values at EVALQUOTE vs EVAL's evaluated operands; D3 via D4's tag-0 mapping; D2
+scalar not structural; D6 raw args and unextended caller a-list). Arithmetic
+confirmed: HP 13 bits for 0..4096, SP 10 bits for 0..512, 32 KiB = 14.22
+EBR-equivalents, 24 EBR = 54 KiB, 22 KiB remainder. It added the block count:
+a 4096x4 heap layout uses 16 blocks, leaving 8 before port replication.
+
+Still blocking (its §5 and §6): v0.2 is not mergeable as a baseline because the
+architecture readiness gate fails. The cheapest single edit is a completed M0
+exit worksheet that (a) pins M1-visible reset behaviour, (b) maps every memory
+region to legal EBR modes with ports and latency, and (c) links each M1
+acceptance claim to a named fixture with an RTL-independent expected result.
+That is an engineering artifact, not document text; it was not produced here.
+
+Deliberately not applied (carried forward): the error-recovery board gate
+(success -> forced error -> success), a concrete control-frame layout and GC
+frame descriptors, the boot-image contents, a README/index, and the UART clock
+plan. No code, no measurements, no M0 worksheet.
+
+
+## M0 exit package (after round 2)
+
+`docs/m0/M0-EXIT.md` v1.0. Documents bumped to v0.3; `delta-v0.3.diff` is
+v0.1 -> v0.3.
+
+Measured with yosys 0.52 + the ECP5 memory mapper (`synth_ecp5`), one module
+per region, all data bits driven and read:
+
+| region | shape | blocks |
+|---|---|---:|
+| heap | 4096 x 64 | 16 |
+| stack | 512 x 160 | 5 |
+| symbols | 512 x 64 | 2 |
+| names | 512 x 128 | 4 |
+| microcode | 256 x 64 | 2 |
+| reader | 256 x 8 | 1 |
+| printer | 256 x 8 | 1 |
+| total | | 31 |
+
+Budget raised from 24 (provisional) to 32 committed; device has 56.
+
+Measurement trap, worth remembering: the first probe reported 14 blocks
+because yosys trimmed memory bits that were written with constants and read
+through a narrow slice. Correct probe drives every data bit and reads every
+bit through a reduction XOR. A 4096x64 memory is 16 blocks, not 14.
+
+Boot image: 26 symbols, 119 name characters, 207 heap cells (name lists 119,
+PNAME property cells 52, other property cells 36). HP = 207 after reset.
+Name store 512 x 16 characters; longer tokens are a reader error.
+
+Frame: 5 x 32 bits (kind 3, phase 4, return PC 8, flags; EXP, ENV, ARGS, TMP).
+Kinds 0-6 with 4-bit live-word descriptors. FUNARG is the three-cell list
+(FUNARG f a), no new tag; tags 4-15 reserved.
+
+M1 fixtures: OBJ-01..05, CONS-01..03, HEAP-01..05, STK-01..02, with expected
+values from the encoding and boot table, not the RTL. HEAP-04 expects the
+3890th allocation to fail (4096 - 207 = 3889 available).
+
+Not established: LUT/timing/power, microcode content, reader/printer/evaluator
+implementations, GC implementation. The M0 package has not been reviewed by
+the external model.
+
+
+## M0 gate review (4 rounds)
+
+Rejected three times, accepted fourth.
+
+r1 (prompt_m0-review.md): reject. Missing binding port contract; HEAP-04
+input count; OBJ-02 PNAME(T) is (84) not T; OBJ-01 alternate NIL encodings;
+symbol indices 0-4095 vs 512 records; LEN 0-15 vs 16-char names; expansion
+headroom note; fresh-boot definition; deterministic boot layout and opcodes.
+r2: reject. Heap row still said the mapper may choose 2048x9; OBJ-01 did not
+inject the tag-2 alias 0x20000000; HEAP-05 sequencing not stated; frame
+descriptors wrong (EVAL/EVCON/APPLY/PROG 0b0110 instead of 0b0011).
+r3: reject. Only remaining item: the worksheet heap row still listed both
+modes; version header not 1.2.
+r4: accept M0 v1.2 as the baseline, with the required first step HEAP-05.
+
+Cost: r1 $0.0684, r2 $0.0402, r3 $0.0200, r4 $0.0175; $0.146 total.
+
+Acceptance is recorded in docs/review/ACCEPTANCE.md with SHA-256 of the four
+files. The directory is not a git repository, so there is no merge commit;
+the hashed text is the reviewed text, unchanged.
+
+Reviewer's required M1 precondition: implement and pass HEAP-05 before any
+other M1 fixture; after a fresh boot HP must be 207 and the first CONS must
+return 0x100000CF.
+
+
+## M1 implemented
+
+Code: src/lisp15/{objects,boot,mem,m1}.py; tests/test_{boot,objects,m1}.py;
+tools/synth_m1.py; README. 30 tests pass (pytest).
+
+HEAP-05 is the first test in tests/test_m1.py::test_heap_05_first. It asserts
+HP = 207 after reset and that the first CONS returns 0x100000CF. It passes.
+
+Two real defects were found by the fixtures before they could spread:
+
+1. NIL's APVAL was built as symbol(0) = 0x20000000, which the accepted M0
+   encoding makes an invalid object (NIL has exactly one representation).
+   Fixed: APVAL(NIL) = 0x00000000, and a boot-image test now asserts that
+   0x20000000 appears nowhere in the heap.
+2. The M1 object decoder first accepted symbol(0) as valid. The OBJ-01 fixture
+   requires 0x20000000 to signal invalid-object, so the decoder and the
+   hardware CMD_CHECK now reject symbol index 0.
+
+Synthesis of the current M1 (LFE5U-25F, synth_ecp5): 666 LUT4, 657 FF, 24 EBR.
+Heap 16 and stack 5 match the M0 worksheet exactly. Symbol 1 and name 2 are
+lower than the worksheet's 2 and 4 because at M1 those regions are still
+read-only; yosys turns them into trimmed ROMs. ucode and both buffers are
+absent because nothing writes them yet. They should return to 2/4/2/1/1 when
+interning and the reader land (M3, M7). The worksheet total of 31 is therefore
+not contradicted, but it is not yet demonstrated by the full design either.
+
+Open M1 caveat: the name store needs 79 bits (DIFFERENCE is ten characters).
+The simulation reads name[22] correctly end to end, but the synthesized ROM
+mapping has not been proven at gate level. Recheck when interning makes the
+region writable.
+
+
+## M1 gate review (rejected, round 1)
+
+openai/gpt-6.2-sol, effort high, 2026-12-09. 12986/5323 tokens (4020
+reasoning), $0.0857. Verdict: reject, four blockers.
+
+Fixed after the review:
+1. Access contract. Every read port now has an enable and is strobed only by
+   the command that needs it. CONS validates both operands before writing;
+   invalid operands give err=4 with no write and no read. O.symbol(0) raises,
+   so the forbidden 0x20000000 alias cannot be constructed.
+2. Acceptance evidence. 37 tests. Fixtures assert no read strobe and no write
+   on invalid operations; CONS-02 is named; CONS-03 dereferences the returned
+   pointer to prove CAR(CDR)=Y; HEAP-02 compares the full 64-bit cell;
+   STK-01 uses dense patterns; STK-02 checks every push; OBJ-04 covers all 12
+   reserved tags; the boot image is checked against a frozen golden table
+   (tests/test_golden.py) instead of boot.PNAME_IND/OPCODES; ATOM, NULL and EQ
+   are now harness commands so OBJ-01/05 exercise real behavior.
+4. Gate order. `pytest -q tests/test_m1.py::test_heap_05_first` passes on its
+   own (1 passed) before the full suite (37 passed).
+
+Not closed: blocker 3, mapped memory.
+- Heap (16) and stack (5) map exactly as the worksheet says.
+- The read-only symbol and name regions map to fewer blocks (1 x 18-bit,
+  2 x 36-bit) because yosys optimizes ROMs by content and may use both ports
+  of a block as width. Names at 2 blocks x 2 ports x 36 = 144 bits is
+  sufficient for 128; the "72-bit" reading in the review prompt was my error.
+- However, the installed cells_sim.v DP16KD is a parameter-only stub with no
+  behavior, and my attempt to decode INITVAL_xx from brams_map.v's init_slice
+  did not reproduce the known memory contents. So the mapped readback and
+  latency are unproven. I will not claim them.
+- Next step for this blocker: write a behavioral DP16KD model, validate it
+  against a ROM with known contents, then run the gate-level testbench that is
+  already in build/tb_m1.v.
+
+Carried into later milestones from the review:
+- M2 must make CDR(NIL) special-case canonical NIL, read record 0, and return
+  its PLIST (0x10000003).
+- M3 interning of "NIL" must return 0, not a symbol object.
+
+
+## M1 round 2: independent gate check
+
+Added `tools/gate_sim.sh` (Verilator 5.032, --binary --timing) against the
+emitted Verilog `build/m1.v` and `build/tb_m1.v`. Result: GATE SIM OK.
+It covers HP=207 after reset, the first CONS returning 0x100000CF with HP=208,
+cell 207 content, symbol record 1 = 0x0000022000001001, name 1 = 0x54,
+name 22 = 0x45434E45524546464944 (full 79 bits), and the one-cycle read
+latency (q holds the old value at the EXEC edge and changes only at capture).
+
+iverilog cannot run the same file: fsm_state is 0 at time 0 and goes X at the
+first clock edge, an artifact of yosys-style `always @*` temporaries rather
+than of the design. Two independent simulators (Amaranth, Verilator) agree.
+
+Post-synthesis image, still open. The mapped netlist packs the read-only
+regions: in the 36-bit name block, DOA0..DOA17 drive r_data bits
+0,1,2,3,4,6,8,9,10,11,12,14,16,17,18,19,20,22, so yosys has eliminated the
+bits that are constant across the initialized words and re-inserted them in
+fabric. The EBR therefore holds a content-dependent projection, not the raw
+words, and the vendor DP16KD model is a parameter-only stub. Gate-level
+readback at the primitive level remains unproven; the honest options are
+(a) a behavioural DP16KD validated against a known ROM, or (b) make the boot
+regions writable so the mapping is shape-preserving.
+
+
+## M1 advice on the mapped-memory blocker
+
+openai/gpt-6.2-sol, effort high, 2026-12-09, 1101/1802 tokens (1246
+reasoning), $0.0208. Verdict: M1 remains rejected until readback and latency
+are shown on the EBR-mapped image; blockers 1, 2 and 4 are closed.
+
+- The Verilator gate does not count: it runs before the mapping that rewrites
+  the stored bits. A validated primitive-level simulation, or a readback and
+  latency test on hardware running the exact bitstream, is required.
+- Route: harness-only behavioural model that consumes the mapped primitives'
+  actual INITVAL parameters and implements the modes the netlist uses. Feeding
+  it the original logical words would bypass the mapping under review.
+  Validate it with patterns that separate bit lanes and cross address
+  boundaries, and model enable and output-register timing. Writable boot
+  storage is deferred to M10.
+- The packing is acceptable: a new boot image may change the retained lanes
+  and wiring; the invariant is the reconstructed data and its timing. Each
+  image must be checked against independent golden data for all 26 records,
+  26 names and 207 cells, plus enabled reads, idle hold and successive reads.
+  Before routine programming: a timing-clean place-and-route build and a
+  record tying bitstream to image.
+- Report actual primitive types, widths and counts per region. DP16KD is x1,
+  x2, x4, x9, x18 per port; x36 is a wide organization using both ports, and
+  x72 is not a single-EBR mode. My worksheet wording has to say that.
+
+
+## M1 accepted at Level 2 (2026-12-09)
+
+openai/gpt-6.2-sol, effort high, 577/557 tokens, $0.0067. Verdict: accept M1
+at Level 2, superseding the earlier requirement to prove the EBR-mapped image
+before M1 closes. The accepted test plan puts memory initialization at Level 3
+and M10, so primitive-level readback is now an explicit M10 gate: program the
+bitstream, record its hash, and read back HP before and after the first CONS,
+the returned object, cell 207, all 26 symbol records, all 26 names at full
+width, and a heap sample, with one-cycle read latency verified on that image.
+
+The worksheet correction was accepted as adequate: x1..x18 per port, x36 as a
+wide organisation using both ports, x72 not a mode.
+
+## Method change: TDD from M2 (2026-12-11)
+
+M1 was code-first: `m1.py` was written before its suite, and the suite then grew
+from 29 to 37 tests in response to review findings that a fixture claimed more
+than it proved. That is recorded here rather than glossed over.
+
+From M2 the order is fixed and written down in `docs/TDD.md`: take the fixture
+from the milestone section of the test plan (M1 fixtures live in
+`docs/m0/M0-EXIT.md` section 6), write the test with the `FIXTURE - title` /
+`Claims:` docstring, run it, quote the failure in this file with the fixture id
+and the reason, then implement until it passes and re-run the whole suite. A
+test that has never failed is not evidence.
+
+Strengthening a fixture after a review finding stays legitimate, provided the
+new assertion is shown to fail when the implementation is reverted.
+
+## M0-R2: 18-bit object format, accepted (2026-12-11)
+
+The M1 machine uses 618 LUT4 of 25K and 24 of 56 EBRs, so the 32-bit object is
+not under pressure yet; the change is a bet on M4 to M9, where frames and the
+evaluator muxes grow. Round 1 (advice_m0-r2-review.md, $0.0386) accepted the
+18-bit word and rejected four details: two-word cells became one 36-bit row
+from two parallel 18-bit banks, the pointer became a row index rather than a
+word address, 16-bit fixnums gained a boxed 32-bit tier on overflow, and
+variable-length tags became fixed subtags.
+
+Round 2 (advice_m0-r2-close.md) accepted seven of nine fixes and left three
+open: whether CHECK rejects dangling pointers, the FUNCTION boundary, and what
+the frozen M1 hash covers. Round 3 (advice_m0-r2-close2.md) closed all three:
+CHECK is an encoding test that accepts a canonical pointer above HP, liveness
+belongs to the command that reads the row, FUNCTION 64 is invalid and its
+forbidden operation waits for M5, and the M1 hash covers the sources that
+generate the image, not the packed bytes.
+
+Acceptance (advice_m0-r2-accept.md, $0.0038): "Yes". docs/m0/M0-R2-data-formats.md
+is hashed in ACCEPTANCE.md; M0 v1.2 and the M1 Level 2 hashes keep their rows.
+The replacement M1 is written test-first against the revised fixture table.
+
+## M1-R2 implemented (2026-12-11)
+
+Written test first, in the order the rule asks: the new object tests were run
+red against the old module (10 failed, 1 passed, mostly "integer 32768 did not
+raise" and "nil() is 0, not 0x20000"), then objects.py; the boot tests went red
+on "records[1] is 64-bit" and "names carry no length", then boot.py; the 19
+machine fixtures were written before m1.py and went red on the missing DEREF
+import; the golden table was frozen from the builder and cross-checked by the
+literal fixtures in test_boot.py.
+
+Three things the rewrite exposed. First, `integer(-32768)` must mask to 16 bits,
+not 18: masking to the word width set bit 17 and turned -32768 into a BOXED
+word, which the encoding correctly called invalid — the test caught it. Second,
+ATOM and NULL must require encoding validity only, not liveness, or ATOM of a
+canonical pointer becomes an error instead of NIL. Third, DEREF needed to exist:
+without a command that turns a pointer into a read, the liveness half of the
+two-rule split had nothing to test it.
+
+Gates: 40 tests, GATE SIM OK at 385 ns, 14 EBR / 618 LUT4 / 268 FF.

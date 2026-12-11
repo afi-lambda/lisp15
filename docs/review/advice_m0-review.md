@@ -1,0 +1,13 @@
+<!-- openai/gpt-6.2-sol, 2026-12-08 19:32, effort high, usage {'prompt_tokens': 11330, 'completion_tokens': 4005, 'total_tokens': 15335, 'cost': 0.0683735, 'is_byok': False, 'prompt_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 11327, 'audio_tokens': 0, 'video_tokens': 0}, 'cost_details': {'upstream_inference_cost': 0.0683735, 'upstream_inference_prompt_cost': 0.0283235, 'upstream_inference_completions_cost': 0.04005}, 'completion_tokens_details': {'reasoning_tokens': 3453, 'image_tokens': 0, 'audio_tokens': 0}} -->
+
+1. **No.** The missing element is a binding port contract. Add: “The heap uses sixteen parallel 4096×4 DP16KDs, with port A for writes and port B for one-cycle reads; in every writable region, the controller serializes accesses that would otherwise read and write the same address in the same cycle.”
+
+2. **No.** HEAP-04’s expected boundary is right, but its input must include **3,890 attempts**, not 3,889. HEAP-05 is right: HP and the first allocated index are both 207. STK-02 is right: push 513 fails and the 10-bit SP stays at 512. OBJ-02 has the right tag, index, and APVAL, but PNAME is **`(84)`**, not `T`. Inspect boot data directly in M1 rather than requiring the reader or printer, and make OBJ-01 test rejection of alternate NIL encodings.
+
+3. **The stated totals check.** The 26 names contain 119 characters. The 26 PNAME properties take 52 cells; the 2 APVALs, 10 SUBRs, and 6 FSUBRs take 36. Thus HP starts at 207 and leaves 3,889 allocations. The EBR sum is 31. A 5×32-bit frame is 160 bits, requiring five 512×36 blocks. The proposed 47-block expansion would leave **9** device blocks, not zero, though it would exceed the 32-block budget.
+
+4. **Yes.** “PNAME(T) prints `T`” conflicts with “PNAME is represented as a list of ASCII character-code integers.” “Index 0–4095 reserved” conflicts with the architecture’s 512-record symbol table. The worksheet also contradicts itself: “LEN, 0–15” cannot encode the significant length of an accepted 16-character name.
+
+5. **Write HEAP-05 first.** From a fresh boot image, assert HP = 207 and that the first CONS returns `0x100000CF`. This pins the boot-to-user allocation boundary independently of the RTL before the other heap tests rely on it.
+
+6. **Reject.** Add the port contract in (1) and fix the fixtures in (2), using raw M1 interfaces and leaving reader checks to M7. Reserve symbol slots 0–25 only, allow LEN through 16, and correct the expansion headroom note. Specify fresh EBR initialization as the M1 boot-reset condition and give a deterministic boot-image layout, including property order and encoded SUBR/FSUBR values.
