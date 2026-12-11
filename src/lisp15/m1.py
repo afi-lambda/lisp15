@@ -4,9 +4,17 @@ This is the M1 scope only. There is no evaluator: the harness drives a small
 command port and reads memory and registers back. A command takes three clocks
 (latch, execute, capture).
 
-Read ports are enabled only for the command that needs them, so an invalid or
-unrelated command issues no memory strobe and no read/write same-address
-collision can occur.
+The file is a datapath, not an interpreter. Each command is one predicate over
+the latched registers; the guards have names; the error is chosen in one place;
+the two effects are equations, one for the write in EXEC and one for the
+capture in DONE. To see what a command does, read its predicate in section 2
+and the three places that predicate is consumed:
+
+    CMD_CONS    cons_ok     heap[hp] = {a,b}; obj = 0x10000|hp; hp+1
+    CMD_DEREF   deref_ok    q = the row (cons) or record (symbol) it names
+    CMD_CHECK   a_valid     q = 1
+    CMD_PUSH    push_ok     stack[sp] = din; sp+1
+    ...
 
 Encoding validity (check) and liveness are separate rules, as M0-R2 section 2
 requires: CHECK answers the first and never touches memory; DEREF answers the
@@ -80,18 +88,17 @@ class M1(Elaboratable):
         m.submodules.rbuf = rbuf
         m.submodules.pbuf = pbuf
 
-        # 1 -- latched command. Everything below decodes these registers,
-        # never self.cmd/self.a, so a command cannot change meaning while it
-        # is being executed.
+        # -- 0. the latched command -------------------------------------------
+        # Everything below decodes these registers, never self.cmd/self.a, so a
+        # command cannot change meaning while it is being executed.
         cmd_r = Signal(4)
         a_r = Signal(18)
         b_r = Signal(18)
         din_r = Signal(90)
 
-        # 2 -- two questions, two signals. valid_of answers "is this word a
-        # well-formed object" from its bits alone. live_of answers "may it be
-        # dereferenced" and needs hp and the interned-symbol count. CHECK uses
-        # the first, DEREF needs both (M0-R2 section 2).
+        # -- 1. what kind of word is in a? -------------------------------------
+        # valid_of: is this a well-formed object, from its bits alone?
+        # live_of:  may it be dereferenced, given hp and the symbol count?
         def valid_of(sig, name):
             v = Signal(name=name)
             with m.Switch(sig[TAG_SHIFT:18]):
@@ -138,13 +145,99 @@ class M1(Elaboratable):
             a_is_sym.eq((a_r[TAG_SHIFT:18] == O.TAG_SYMBOL) & ~a_r[15]),
         ]
 
-        deref_ok = a_live & (a_is_cons | a_is_sym)
-        deref_heap = (cmd_r == CMD_DEREF) & deref_ok & a_is_cons
-        deref_syms = (cmd_r == CMD_DEREF) & deref_ok & a_is_sym
+        # -- 2. one predicate per command --------------------------------------
+        cons       = cmd_r == CMD_CONS
+        read_heap  = cmd_r == CMD_READ_HEAP
+        read_sym   = cmd_r == CMD_READ_SYM
+        read_name  = cmd_r == CMD_READ_NAME
+        push       = cmd_r == CMD_PUSH
+        pop        = cmd_r == CMD_POP
+        read_stack = cmd_r == CMD_READ_STACK
+        read_ucode = cmd_r == CMD_READ_UCODE
+        read_rbuf  = cmd_r == CMD_READ_RBUF
+        read_pbuf  = cmd_r == CMD_READ_PBUF
+        check      = cmd_r == CMD_CHECK
+        atom       = cmd_r == CMD_ATOM
+        null       = cmd_r == CMD_NULL
+        eq         = cmd_r == CMD_EQ
+        deref      = cmd_r == CMD_DEREF
 
-        # 3 -- addresses are driven all the time; only the strobe asserted in
-        # EXEC turns an address into a read.
-        with m.If(cmd_r == CMD_POP):
+        # -- 3. who may proceed -------------------------------------------------
+        # A command either succeeds whole or writes nothing at all: every effect
+        # below is gated by one of these four.
+        heap_full   = self.hp == O.HEAP_CELLS
+        stack_full  = self.sp == 512
+        stack_empty = self.sp == 0
+
+        cons_ok  = cons & ~heap_full & a_valid & b_valid
+        push_ok  = push & ~stack_full
+        pop_ok   = pop & ~stack_empty
+        deref_ok = deref & a_live & (a_is_cons | a_is_sym)
+
+        # -- 4. the error, chosen once, in priority order -----------------------
+        # A failed command still reaches DONE and still raises done; it just
+        # changes no pointer and captures nothing.
+        two_operands = cons | eq
+        one_operand  = check | atom | null | deref
+        bad_operand  = (two_operands & ~(a_valid & b_valid)) \
+                     | (one_operand & ~a_valid) \
+                     | (deref & ~deref_ok)
+
+        err_code = Signal(3)
+        with m.If(cons & heap_full):
+            m.d.comb += err_code.eq(ERR_HEAP_FULL)
+        with m.Elif(push & stack_full):
+            m.d.comb += err_code.eq(ERR_STACK_FULL)
+        with m.Elif(pop & stack_empty):
+            m.d.comb += err_code.eq(ERR_STACK_EMPTY)
+        with m.Elif(bad_operand):
+            m.d.comb += err_code.eq(ERR_INVALID)
+        with m.Else():
+            m.d.comb += err_code.eq(ERR_OK)
+
+        # -- 5. what lands in q -------------------------------------------------
+        # q keeps its previous value unless a command captures into it, so a
+        # refused command leaves the last good result visible.
+        q_next = Signal(144)
+        with m.Switch(cmd_r):
+            with m.Case(CMD_READ_HEAP):
+                m.d.comb += q_next.eq(heap.r_data)
+            with m.Case(CMD_READ_SYM):
+                m.d.comb += q_next.eq(syms.r_data)
+            with m.Case(CMD_READ_NAME):
+                m.d.comb += q_next.eq(names.r_data)
+            with m.Case(CMD_READ_UCODE):
+                m.d.comb += q_next.eq(ucode.r_data)
+            with m.Case(CMD_READ_RBUF):
+                m.d.comb += q_next.eq(rbuf.r_data)
+            with m.Case(CMD_READ_PBUF):
+                m.d.comb += q_next.eq(pbuf.r_data)
+            with m.Case(CMD_READ_STACK):
+                m.d.comb += q_next.eq(stack.r_data)
+            with m.Case(CMD_POP):
+                m.d.comb += q_next.eq(Mux(pop_ok, stack.r_data, self.q))
+            with m.Case(CMD_DEREF):
+                m.d.comb += q_next.eq(Mux(a_is_cons & deref_ok, heap.r_data,
+                                   Mux(a_is_sym & deref_ok, syms.r_data, self.q)))
+            with m.Case(CMD_CHECK):
+                m.d.comb += q_next.eq(Mux(a_valid, 1, self.q))
+            with m.Case(CMD_ATOM):
+                m.d.comb += q_next.eq(Mux(a_valid, Mux(a_is_cons, O.nil(), O.t()),
+                                          self.q))
+            with m.Case(CMD_NULL):
+                m.d.comb += q_next.eq(Mux(a_valid, Mux(a_r == O.NIL, O.t(), O.nil()),
+                                          self.q))
+            with m.Case(CMD_EQ):
+                m.d.comb += q_next.eq(Mux(a_valid & b_valid,
+                                          Mux(a_r == b_r, O.t(), O.nil()), self.q))
+            with m.Default():
+                m.d.comb += q_next.eq(self.q)
+
+        # -- 6. addresses -------------------------------------------------------
+        # Every region's read address is driven all the time; only the strobe
+        # asserted in EXEC turns an address into a read. The stack is the one
+        # exception: POP wants the frame on top, at sp - 1.
+        with m.If(pop):
             m.d.comb += stack.r_addr.eq((self.sp - 1)[:9])
         with m.Else():
             m.d.comb += stack.r_addr.eq(a_r[:9])
@@ -157,9 +250,9 @@ class M1(Elaboratable):
             pbuf.r_addr.eq(a_r[:8]),
         ]
 
-        # 4 -- the three clocks. IDLE latches the command, EXEC decides and
-        # asserts strobes, DONE commits q/obj/hp/sp. No memory is written
-        # outside EXEC and no result is captured outside DONE.
+        # -- 7. three clocks ----------------------------------------------------
+        # IDLE latches the command, EXEC decides and strokes, DONE commits. No
+        # memory is written outside EXEC, no result is captured outside DONE.
         with m.FSM():
             with m.State("IDLE"):
                 m.d.sync += self.done.eq(0)
@@ -172,99 +265,35 @@ class M1(Elaboratable):
                         self.err.eq(ERR_OK),
                     ]
                     m.next = "EXEC"
+
             with m.State("EXEC"):
                 m.d.comb += [
-                    heap.r_en.eq((cmd_r == CMD_READ_HEAP) | deref_heap),
-                    syms.r_en.eq((cmd_r == CMD_READ_SYM) | deref_syms),
-                    names.r_en.eq(cmd_r == CMD_READ_NAME),
-                    ucode.r_en.eq(cmd_r == CMD_READ_UCODE),
-                    rbuf.r_en.eq(cmd_r == CMD_READ_RBUF),
-                    pbuf.r_en.eq(cmd_r == CMD_READ_PBUF),
-                    stack.r_en.eq((cmd_r == CMD_POP) | (cmd_r == CMD_READ_STACK)),
+                    heap.r_en.eq(read_heap | (a_is_cons & deref_ok)),
+                    syms.r_en.eq(read_sym | (a_is_sym & deref_ok)),
+                    names.r_en.eq(read_name),
+                    ucode.r_en.eq(read_ucode),
+                    rbuf.r_en.eq(read_rbuf),
+                    pbuf.r_en.eq(read_pbuf),
+                    stack.r_en.eq(pop | read_stack),
+                    heap.w_en.eq(cons_ok),
+                    heap.w_addr.eq(self.hp),
+                    heap.w_data.eq(Cat(a_r, b_r)),
+                    stack.w_en.eq(push_ok),
+                    stack.w_addr.eq(self.sp),
+                    stack.w_data.eq(din_r),
                 ]
-                with m.Switch(cmd_r):
-                    with m.Case(CMD_CONS):
-                        with m.If(self.hp == O.HEAP_CELLS):
-                            m.d.sync += self.err.eq(ERR_HEAP_FULL)
-                        with m.Elif(~a_valid | ~b_valid):
-                            m.d.sync += self.err.eq(ERR_INVALID)
-                        with m.Else():
-                            m.d.comb += [
-                                heap.w_en.eq(1),
-                                heap.w_addr.eq(self.hp),
-                                heap.w_data.eq(Cat(a_r, b_r)),
-                            ]
-                    with m.Case(CMD_PUSH):
-                        with m.If(self.sp == 512):
-                            m.d.sync += self.err.eq(ERR_STACK_FULL)
-                        with m.Else():
-                            m.d.comb += [
-                                stack.w_en.eq(1),
-                                stack.w_addr.eq(self.sp),
-                                stack.w_data.eq(din_r),
-                            ]
-                    with m.Case(CMD_POP):
-                        with m.If(self.sp == 0):
-                            m.d.sync += self.err.eq(ERR_STACK_EMPTY)
-                    with m.Case(CMD_CHECK):
-                        with m.If(~a_valid):
-                            m.d.sync += self.err.eq(ERR_INVALID)
-                    with m.Case(CMD_DEREF):
-                        with m.If(~deref_ok):
-                            m.d.sync += self.err.eq(ERR_INVALID)
-                    with m.Case(CMD_ATOM, CMD_NULL):
-                        # both read the tag, never memory, so encoding is enough
-                        with m.If(~a_valid):
-                            m.d.sync += self.err.eq(ERR_INVALID)
-                    with m.Case(CMD_EQ):
-                        with m.If(~a_valid | ~b_valid):
-                            m.d.sync += self.err.eq(ERR_INVALID)
+                m.d.sync += self.err.eq(err_code)
                 m.next = "DONE"
+
             with m.State("DONE"):
-                m.d.sync += self.done.eq(1)
-                with m.Switch(cmd_r):
-                    with m.Case(CMD_CONS):
-                        with m.If((self.hp != O.HEAP_CELLS) & a_valid & b_valid):
-                            m.d.sync += [
-                                self.obj.eq((O.TAG_CONS << TAG_SHIFT) | self.hp),
-                                self.hp.eq(self.hp + 1),
-                            ]
-                    with m.Case(CMD_READ_HEAP):
-                        m.d.sync += self.q.eq(heap.r_data)
-                    with m.Case(CMD_DEREF):
-                        with m.If(deref_heap):
-                            m.d.sync += self.q.eq(heap.r_data)
-                        with m.Elif(deref_syms):
-                            m.d.sync += self.q.eq(syms.r_data)
-                    with m.Case(CMD_READ_SYM):
-                        m.d.sync += self.q.eq(syms.r_data)
-                    with m.Case(CMD_READ_NAME):
-                        m.d.sync += self.q.eq(names.r_data)
-                    with m.Case(CMD_PUSH):
-                        with m.If(self.sp != 512):
-                            m.d.sync += self.sp.eq(self.sp + 1)
-                    with m.Case(CMD_POP):
-                        with m.If(self.sp != 0):
-                            m.d.sync += [self.q.eq(stack.r_data), self.sp.eq(self.sp - 1)]
-                    with m.Case(CMD_READ_STACK):
-                        m.d.sync += self.q.eq(stack.r_data)
-                    with m.Case(CMD_READ_UCODE):
-                        m.d.sync += self.q.eq(ucode.r_data)
-                    with m.Case(CMD_READ_RBUF):
-                        m.d.sync += self.q.eq(rbuf.r_data)
-                    with m.Case(CMD_READ_PBUF):
-                        m.d.sync += self.q.eq(pbuf.r_data)
-                    with m.Case(CMD_CHECK):
-                        with m.If(a_valid):
-                            m.d.sync += self.q.eq(1)
-                    with m.Case(CMD_ATOM):
-                        with m.If(a_valid):
-                            m.d.sync += self.q.eq(Mux(a_is_cons, O.nil(), O.t()))
-                    with m.Case(CMD_NULL):
-                        with m.If(a_valid):
-                            m.d.sync += self.q.eq(Mux(a_r == O.NIL, O.t(), O.nil()))
-                    with m.Case(CMD_EQ):
-                        with m.If(a_valid & b_valid):
-                            m.d.sync += self.q.eq(Mux(a_r == b_r, O.t(), O.nil()))
+                m.d.sync += [
+                    self.done.eq(1),
+                    self.q.eq(q_next),
+                    self.obj.eq(Mux(cons_ok,
+                                    (O.TAG_CONS << TAG_SHIFT) | self.hp, self.obj)),
+                    self.hp.eq(Mux(cons_ok, self.hp + 1, self.hp)),
+                    self.sp.eq(Mux(push_ok, self.sp + 1,
+                                   Mux(pop_ok, self.sp - 1, self.sp))),
+                ]
                 m.next = "IDLE"
         return m

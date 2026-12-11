@@ -31,8 +31,8 @@ Level 1–2 (the M1 gate in the test plan):
    then the first CONS = 0x100CF with HP 208, row 207 through both READ_HEAP
    and DEREF, record 1 = 0x2001001, name 1 with its length, name 22 at full
    width, and the one-cycle read latency.
-4. `PYTHONPATH=src python3 tools/synth_m1.py` — 14 DP16KD, 618 LUT4, 268 FF,
-   1133 cells on LFE5U-25F.
+4. `PYTHONPATH=src python3 tools/synth_m1.py` — 14 DP16KD, 546 LUT4, 268 FF,
+   1004 cells on LFE5U-25F.
 
 Level 3 ("Memory initialization") stays an M10 gate, per test plan section 1.
 
