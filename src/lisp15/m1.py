@@ -80,11 +80,18 @@ class M1(Elaboratable):
         m.submodules.rbuf = rbuf
         m.submodules.pbuf = pbuf
 
+        # 1 -- latched command. Everything below decodes these registers,
+        # never self.cmd/self.a, so a command cannot change meaning while it
+        # is being executed.
         cmd_r = Signal(4)
         a_r = Signal(18)
         b_r = Signal(18)
         din_r = Signal(90)
 
+        # 2 -- two questions, two signals. valid_of answers "is this word a
+        # well-formed object" from its bits alone. live_of answers "may it be
+        # dereferenced" and needs hp and the interned-symbol count. CHECK uses
+        # the first, DEREF needs both (M0-R2 section 2).
         def valid_of(sig, name):
             v = Signal(name=name)
             with m.Switch(sig[TAG_SHIFT:18]):
@@ -135,7 +142,8 @@ class M1(Elaboratable):
         deref_heap = (cmd_r == CMD_DEREF) & deref_ok & a_is_cons
         deref_syms = (cmd_r == CMD_DEREF) & deref_ok & a_is_sym
 
-        # Addresses are always presented; the read strobe is per command.
+        # 3 -- addresses are driven all the time; only the strobe asserted in
+        # EXEC turns an address into a read.
         with m.If(cmd_r == CMD_POP):
             m.d.comb += stack.r_addr.eq((self.sp - 1)[:9])
         with m.Else():
@@ -149,6 +157,9 @@ class M1(Elaboratable):
             pbuf.r_addr.eq(a_r[:8]),
         ]
 
+        # 4 -- the three clocks. IDLE latches the command, EXEC decides and
+        # asserts strobes, DONE commits q/obj/hp/sp. No memory is written
+        # outside EXEC and no result is captured outside DONE.
         with m.FSM():
             with m.State("IDLE"):
                 m.d.sync += self.done.eq(0)

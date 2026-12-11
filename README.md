@@ -13,6 +13,7 @@ Documents
 - `docs/m0/M0-EXIT.md` v1.2, accepted baseline; section 6 holds the M1 fixture table
 - `docs/m0/M0-R2-data-formats.md`, accepted 2026-12-11: 18-bit objects, 36-bit cons rows, revised M1 fixtures. Supersedes architecture v0.3 sections 3-6 and the M1 fixture table
 - `docs/m1/M1-EXIT.md`, what M1 delivers and what it defers
+- `docs/m1/READING-M1.md`, how to read `m1.py` alongside the figures
 - `docs/TDD.md`, the test-first rule for M2 onward
 - `docs/arch/`, generated figures, their contract, how to regenerate them
 - `docs/review/` review transcripts, notes, acceptance hashes
