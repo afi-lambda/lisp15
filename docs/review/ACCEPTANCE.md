@@ -70,7 +70,7 @@ Gates: `pytest -q` 40 passed; `sh tools/gate_sim.sh` GATE SIM OK at 385 ns;
 |---|---|
 | src/lisp15/objects.py | `28ea6c8b9cad0046bee497f9fc77c38f019b3a5adbaf3984881c4306fce41eb8` |
 | src/lisp15/boot.py | `e785432ce3c85531e472e9e42d78784fd8ed8be0521b71516f50309b43094640` |
-| src/lisp15/m1.py | `820ba694f0f895b28c8b68e4b99a35c5be50ac4003d1f8a7a87abd6bd7450904` |
+| src/lisp15/m1.py | `3bc815102ba55f96a92999f41b95398241b5e022058e8c7327416bb93c2c0030` |
 | src/lisp15/mem.py | `8fa6427885bd70c7fee5792bb027027476d08743a7a2bbcda56f6931946d7143` |
 | tests/test_objects.py | `724002a51248010887bcf92706de1f1ee09c79db9276e235d181a481722576d4` |
 | tests/test_boot.py | `0548e42f9f7fb59248e18fd1bb4b3a4eca7c11b413de6d321739aafced896b90` |
@@ -90,6 +90,8 @@ comment per value), and no assertion changed. The evidence that behaviour did
 not move is that the suite stayed at 40 passed and the decoded image checksum
 is byte for byte the same as before the pass, `5b3fc49a…`.
 
-`m1.py` was re-hashed again when four comment banners were added for
-`docs/m1/READING-M1.md`. Comments do not reach the netlist: the Verilog, the
-40 tests and the image checksum are unchanged.
+`m1.py` was re-hashed again when it was restructured: the nested switch is now
+one predicate per command, four named guards, a single error priority chain and
+a `q_next` mux. Same behaviour, verified by the same 40 tests and by the
+gate simulation, and the decoded image checksum is unchanged; the mapped
+design got smaller (546 LUT4 and 1004 cells against 618 and 1133).
