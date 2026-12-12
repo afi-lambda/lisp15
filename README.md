@@ -55,9 +55,14 @@ Figures
 
     PYTHONPATH=src .venv/bin/python tools/synth_m1.py
     PYTHONPATH=src .venv/bin/python tools/render_diagrams.py
-    PYTHONPATH=src .venv/bin/python tools/render_fsm.py
-    .venv/bin/python tools/render_test_storyboard.py
+    PYTHONPATH=src .venv/bin/python tools/render_legality.py
+    PYTHONPATH=src .venv/bin/python tools/render_traces.py
     .venv/bin/python tools/check_figure_contract.py
+
+Four figures in `docs/arch/`: architecture, data formats, the legality map and
+the two-command trace. What used to be drawn — the state graph, the command
+table, the test map, the boot image — is now generated text, because a picture
+of a table is not a reading aid.
 
 Environment
 
