@@ -440,3 +440,25 @@ prose had wrong: `err` is latched at the end of execute, one edge before
 `done` rises, so a host that waits for `done` always reads a settled error;
 and `q` holds in both CONS lanes, so a trace of `q` alone cannot distinguish
 a capture from a command that captured nothing — the capture lands on `obj`.
+
+## Figures, third pass (2026-12-12)
+
+The second pass was rejected too: "SVGs are now less understandable". The
+mistake was the kind of picture. The review had proposed a plot and a set of
+cards; both are conceptual objects. What this project reads is hardware
+artifacts.
+
+So the two figures became:
+
+- a timing diagram, five clock periods across, one row per signal, levels for
+  `start`, `heap.w_en` and `done`, bus values for `w_addr`, `err`, `obj` and
+  `hp`, the strobe period shaded and the capture edge marked, with the refused
+  command as the second lane;
+- a verdict table, one row per kind of word, `CHECK` against `DEREF` at two
+  heap tops, so the one row that changes answer (row 207) is visible as a
+  column change rather than as a region of colour.
+
+Both are computed the same way as before: sampled from the simulator and
+asserted, or evaluated through `check` and `is_live`. The lesson recorded for
+later milestones: for this reader, derive a waveform or a table before deriving
+a plot.

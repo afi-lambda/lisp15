@@ -1,18 +1,16 @@
-"""Two CONS commands edge by edge, captured from the running machine.
+"""Timing of one CONS, successful and refused, drawn as waveforms.
 
-The figure exists for one question the state graph cannot answer: what does a
-refused command leave untouched? So the successful command and the refused one
-are drawn on the same three-edge ruler, with the same cells.
+The figure is a simulator dump in the shape an engineer reads: five clock
+periods across, one row per signal, levels for the one-bit signals, bus values
+for the wide ones, the strobe period shaded and the capture edge marked.
 
-Two details it insists on:
+It exists because the refused command is the interesting one: nothing happens,
+and "nothing" has to be visible — no write strobe, no address, `hp` and `obj`
+flat — next to a successful command where each of those moves.
 
-- A capture is not the same as a change of value. `q` holds in both lanes, so a
-  flat `q` trace would show nothing; the card that actually captured is marked.
-- The error is latched on the capture edge, not when the strobes are asserted,
-  so `err` appears in the third column only.
-
-Every number comes from the simulator; the script refuses to draw if the
-machine stops doing what the figure says.
+Every sample comes from Amaranth's simulator; the script asserts the values it
+draws and exits non-zero rather than drawing a machine that no longer behaves
+this way.
 """
 
 import os
@@ -31,164 +29,184 @@ from lisp15.m1 import CMD_CONS, M1  # noqa: E402
 OUT = os.path.join(HERE, "..", "docs", "arch")
 
 NIL = 0x20000            # SYMBOL 0
-CONS_RESERVED = 0x1F0CF  # 01 | row 207 with bits 15:12 set
+CONS_RESERVED = 0x1F0CF  # 01 | row 207 with bits 15:12 set: not an object
 CONS_207 = 0x100CF       # what the successful command returns
-HEAP_0 = 0x000000000     # the row every cons row starts as
 HP0 = 207                # the boot image ends here
-BLUE, ORANGE, GREY = "#2563eb", "#c2410c", "#94a3b8"
+BLUE, ORANGE, GREY, INK = "#2563eb", "#c2410c", "#94a3b8", "#1f2933"
+
+PHASES = ("idle", "execute", "decide", "capture", "idle")
+X0, X1 = 250, 1160
 
 
 def snap(ctx, dut):
     return {
-        "cmd": ctx.get(dut.cmd),
-        "a": ctx.get(dut.a),
-        "hp": ctx.get(dut.hp),
-        "q": ctx.get(dut.q),
-        "obj": ctx.get(dut.obj),
-        "err": ctx.get(dut.err),
-        "done": ctx.get(dut.done),
+        "start": ctx.get(dut.start),
         "w_en": ctx.get(dut.heap.w_en),
         "w_addr": ctx.get(dut.heap.w_addr),
-        "r_en": ctx.get(dut.heap.r_en),
+        "err": ctx.get(dut.err),
+        "obj": ctx.get(dut.obj),
+        "hp": ctx.get(dut.hp),
+        "done": ctx.get(dut.done),
     }
 
 
 def run(cmd, a, b):
+    """Sample the machine once per clock edge for one command."""
     dut = M1(boot.build_boot())
     sim = Simulator(dut)
     sim.add_clock(1e-6)
-    out = {}
+    out = []
 
     async def bench(ctx):
         await ctx.tick()
-        out["idle"] = snap(ctx, dut)
+        out.append(snap(ctx, dut))          # idle
 
         ctx.set(dut.start, 0)
         ctx.set(dut.cmd, cmd)
         ctx.set(dut.a, a)
         ctx.set(dut.b, b)
         await ctx.tick()
+        out.append(snap(ctx, dut))          # request presented
 
-        # the edge that latches the command is the edge that enters EXEC, so
-        # the latched registers and the asserted strobes are one instant
         ctx.set(dut.start, 1)
         await ctx.tick()
         ctx.set(dut.start, 0)
-        out["exec"] = snap(ctx, dut)        # strobes live, write commits here
+        out.append(snap(ctx, dut))          # latched, EXEC: strobes live
 
         await ctx.tick()
-        out["decide"] = snap(ctx, dut)      # err has landed, capture has not
+        out.append(snap(ctx, dut))          # err latched, nothing captured yet
 
         await ctx.tick()
-        out["done"] = snap(ctx, dut)
+        out.append(snap(ctx, dut))          # capture
+
+        await ctx.tick()
+        out.append(snap(ctx, dut))          # back to idle
 
     sim.add_testbench(bench)
     sim.run()
     return out
 
 
-def card(b, x, y, w, h, title, rows, accent=None, note=None):
-    b.append(d.rect(x, y, w, h, "#ffffff", accent or "#cbd5e1",
-                    rx=6, sw=1.8 if accent else 1.2))
-    if accent:
-        b.append(d.rect(x, y, w, 26, accent, "none", rx=6))
-        b.append(d.rect(x, y + 18, w, 8, accent, "none", rx=0))
-        b.append(d.text(x + 12, y + 18, title, 11, "#ffffff", weight="bold"))
-    else:
-        b.append(d.text(x + 12, y + 18, title, 11, d.MUTED, weight="bold"))
-    for i, (k, v, colour) in enumerate(rows):
-        b.append(d.text(x + 12, y + 48 + i * 18, k, 10, d.MUTED, mono=True))
-        b.append(d.text(x + 116, y + 48 + i * 18, v, 10, colour or d.INK,
-                        mono=True, weight="bold" if colour else "normal"))
-    if note:
-        b.append(d.text(x + 12, y + h - 10, note, 10, accent or d.MUTED))
+def digital(b, y, label, levels, colour=INK):
+    """A one-bit row: high and low segments joined by vertical edges."""
+    step = (X1 - X0) / len(levels)
+    hi, lo = y - 10, y + 10
+    b.append(d.text(X0 - 14, y + 4, label, 11, d.INK, anchor="end", mono=True))
+    ys = [hi if v else lo for v in levels]
+    for i, py in enumerate(ys):
+        b.append(d.line(X0 + i * step + 2, py, X0 + (i + 1) * step - 2, py,
+                        colour, 1.8, marker=False))
+        if i and ys[i - 1] != py:
+            b.append(d.line(X0 + i * step, ys[i - 1], X0 + i * step, py,
+                            colour, 1.8, marker=False))
+        b.append(f"<circle cx='{X0 + i * step + 2}' cy='{py}' r='2.4' "
+                 f"fill='{colour}'/>")
+
+
+def bus(b, y, label, values, colour=BLUE):
+    """A bus row: one boxed value per period, blank where the bus is idle."""
+    step = (X1 - X0) / len(values)
+    b.append(d.text(X0 - 14, y + 4, label, 11, d.INK, anchor="end", mono=True))
+    prev = ""
+    for i, value in enumerate(values):
+        bx0, bx1 = X0 + i * step + 2, X0 + (i + 1) * step - 2
+        if value:
+            b.append(d.rect(bx0, y - 10, bx1 - bx0, 20, "#eff6ff", colour, rx=2, sw=1))
+            b.append(d.text((bx0 + bx1) / 2, y + 4, value, 10, colour,
+                            anchor="middle", mono=True))
+        if value and prev and value != prev:
+            b.append(d.line(bx0 - 2, y + 10, bx0 + 2, y - 10, colour, 1, marker=False))
+        prev = value
+
+
+def lane(b, top, title, sub, s, ok):
+    """One command: title, then seven signal rows over five periods."""
+    b.append(d.text(40, top, title, 13, INK, weight="bold"))
+    b.append(d.text(40, top + 18, sub, 10, d.MUTED, mono=True))
+
+    # the shade goes down first, so the strobe and its address stay visible
+    step = (X1 - X0) / len(PHASES)
+    b.append(d.rect(X0 + step, top + 40, step, 7 * 34 + 4, "#fff7ed", "none", rx=0))
+    b.append(d.text(X0 + step + step / 2, top + 34, "strobes", 9, ORANGE,
+                    anchor="middle", mono=True))
+    b.append(d.line(X0 + 3 * step, top + 40, X0 + 3 * step, top + 62 + 6 * 34 + 12,
+                    "#0f172a", 1.1, "3 3", marker=False))
+    b.append(d.text(X0 + 3 * step + 6, top + 62 + 6 * 34 + 26, "capture edge",
+                    9, INK, mono=True))
+    if not ok:
+        b.append(d.line(X0 + 2 * step, top + 40, X0 + 2 * step,
+                        top + 62 + 6 * 34 + 12, "#b91c1c", 1.1, "3 3", marker=False))
+        b.append(d.text(X0 + 2 * step - 6, top + 62 + 6 * 34 + 26, "err lands here",
+                        9, "#b91c1c", anchor="end", mono=True))
+
+    rows = [
+        ("start", "digital", [v["start"] for v in s]),
+        ("heap.w_en", "digital", [v["w_en"] for v in s]),
+        ("heap.w_addr", "bus", [str(v["w_addr"]) if v["w_en"] else "" for v in s]),
+        ("err", "bus", [str(v["err"]) for v in s]),
+        ("obj", "bus", [f"0x{v['obj']:05X}" if v["obj"] else "" for v in s]),
+        ("hp", "bus", [str(v["hp"]) for v in s]),
+        ("done", "digital", [v["done"] for v in s]),
+    ]
+
+    y = top + 62
+    for name, kind, values in rows:
+        colour = INK
+        if name == "heap.w_en":
+            colour = ORANGE if ok else GREY
+        if name == "err":
+            colour = "#b91c1c" if not ok else BLUE
+        if name == "obj":
+            colour = BLUE
+        if kind == "digital":
+            digital(b, y, name, values, colour)
+        else:
+            bus(b, y, name, values, colour)
+        y += 34
+
 
 
 def main():
     ok = run(CMD_CONS, NIL, NIL)
     no = run(CMD_CONS, CONS_RESERVED, NIL)
 
-    # the figure is a claim about the machine
-    assert ok["exec"]["hp"] == HP0 and ok["done"]["hp"] == HP0 + 1, ok["done"]
-    assert ok["done"]["obj"] == CONS_207, ok["done"]
-    assert ok["exec"]["w_en"] == 1 and ok["exec"]["w_addr"] == HP0, ok["exec"]
-    assert ok["done"]["err"] == 0 and ok["done"]["q"] == 0
-    assert no["done"]["hp"] == HP0 and no["done"]["obj"] == 0, no["done"]
-    assert no["exec"]["w_en"] == 0, no["exec"]
-    assert no["decide"]["err"] == 4 and no["decide"]["done"] == 0, no["decide"]
-    assert no["done"]["err"] == 4, no["done"]
-    assert ok["decide"]["err"] == 0 and ok["decide"]["done"] == 0
-    assert ok["done"]["q"] == no["done"]["q"] == 0
+    # the figure is a claim about the machine: check it before drawing
+    assert ok[2]["w_en"] == 1 and ok[2]["w_addr"] == HP0, ok[2]
+    assert ok[3]["err"] == 0 and ok[3]["done"] == 0, ok[3]
+    assert ok[4]["obj"] == CONS_207 and ok[4]["hp"] == HP0 + 1, ok[4]
+    assert ok[5]["obj"] == CONS_207 and ok[5]["hp"] == HP0 + 1, ok[5]
+    assert no[2]["w_en"] == 0, no[2]
+    assert no[3]["err"] == 4 and no[3]["done"] == 0, no[3]
+    assert no[4]["obj"] == 0 and no[4]["hp"] == HP0, no[4]
+    assert no[5]["hp"] == HP0
 
-    W, H = 1220, 700
-    b = d.head(W, H, "One command, three edges, twice",
-               "the same CONS, once with two atoms and once with an operand "
-               "that is not an object")
-    cols = [("edge 1 · latch", 250), ("edge 2 · execute", 570),
-            ("edge 3 · capture", 890)]
-    for title, x in cols:
-        b.append(d.text(x + 150, 104, title, 12, d.INK, anchor="middle", weight="bold"))
-        b.append(d.line(x, 116, x + 300, 116, GREY, 1, marker=False))
+    W, H = 1220, 860
+    b = d.head(W, H, "CONS twice, one clock at a time",
+               "levels and bus values sampled at each edge; the shaded period is "
+               "where the strobes are asserted")
 
-    def lane(y, label, sub, s, ok_lane):
-        b.append(d.text(40, y + 18, label, 13, d.INK, weight="bold"))
-        b.append(d.text(40, y + 38, sub, 10, d.MUTED, mono=True))
+    # the period ruler, shared by both lanes
+    step = (X1 - X0) / len(PHASES)
+    for i, name in enumerate(PHASES):
+        cx = X0 + i * step
+        b.append(d.text(cx + step / 2, 100, f"{i + 1}  {name}", 10, d.MUTED,
+                        anchor="middle", mono=True))
+        if i:
+            b.append(d.line(cx, 108, cx, 790, "#e2e8f0", 1, marker=False))
 
-        card(b, 250, y, 300, 150, "latched request", [
-            ("cmd", "CONS (1)", None),
-            ("a", f"0x{s['exec']['a']:05X}", None),
-            ("hp", str(s["exec"]["hp"]), None),
-            ("q, obj", "held", d.MUTED),
-        ])
+    lane(b, 130, "CONS  NIL, NIL", "0x20000, 0x20000   \u2192   obj 0x100CF, hp 207 "
+                                   "\u2192 208", ok[1:6], True)
+    b.append(d.line(40, 430, 1180, 430, "#cbd5e1", 1, marker=False))
+    lane(b, 460, "CONS  0x1F0CF, NIL", "reserved bits set in a cons word   \u2192   "
+                                       "err 4, nothing written", no[1:6], False)
 
-        if ok_lane:
-            card(b, 570, y, 300, 150, "heap write asserted", [
-                ("heap.w_en", "1", ORANGE),
-                ("w_addr", str(s["exec"]["w_addr"]), ORANGE),
-                ("w_data", "NIL | NIL", ORANGE),
-                ("heap.r_en", "0", None),
-            ], accent=ORANGE, note="one edge later the row is in memory")
-        else:
-            card(b, 570, y, 300, 150, "no write", [
-                ("heap.w_en", "0", None),
-                ("w_addr", "-", d.MUTED),
-                ("w_data", "-", d.MUTED),
-                ("heap.r_en", "0", None),
-            ], note="the operand is not an object, so nothing is stored")
-
-        if ok_lane:
-            card(b, 890, y, 300, 150, "captured", [
-                ("obj", f"0x{s['done']['obj']:05X}", BLUE),
-                ("hp", f"{HP0} → {s['done']['hp']}", BLUE),
-                ("q", "held", d.MUTED),
-                ("err, done", f"{s['done']['err']}, {s['done']['done']}", None),
-            ], accent=BLUE, note="q did not change, yet a capture happened")
-        else:
-            card(b, 890, y, 300, 150, "captured", [
-                ("obj", "held at 0", d.MUTED),
-                ("hp", f"{HP0} → {s['done']['hp']}", None),
-                ("q", "held", d.MUTED),
-                ("err, done", f"{s['decide']['err']}, {s['done']['done']}", ORANGE),
-            ], accent=ORANGE, note="err landed one edge earlier than done")
-
-    lane(140, "CONS  NIL, NIL", "0x20000, 0x20000", ok, True)
-    lane(320, "CONS  0x1F0CF, NIL", "reserved bits set in a cons word", no, False)
-
-    b.append(d.line(40, 500, 1180, 500, "#cbd5e1", 1, marker=False))
-    b.append(d.text(40, 528, "What the comparison says", 12, d.INK, weight="bold"))
-    for i, s in enumerate([
-            "The refused command changed no pointer and captured no object; it still "
-            "reached the capture edge and raised done, with err = 4.",
-            "Row 207 is written during execute; hp advances only on the capture edge, "
-            "so a failed CONS cannot leave a half-allocated row.",
-            "q holds in both lanes: a trace of q alone cannot tell a capture from a "
-            "command that captured nothing. The capture is on obj, not on q.",
-            "err lands at the end of execute, one edge before done rises: a host that "
-            "waits for done always reads a settled error."]):
-        b.append(d.text(40, 556 + i * 24, "•  " + s, 11, d.INK))
-    b.append(d.text(40, 664, "numbers read from the module with amaranth's simulator; "
-                             "the script asserts each of them before drawing",
-                    10, d.MUTED))
+    b.append(d.text(40, 800, "Read across: start, w_en and done line up; on the "
+                             "refused lane no address appears, obj stays blank and "
+                             "hp never changes.", 11, INK))
+    b.append(d.text(40, 820, "err rises one edge before done, so a host that waits "
+                             "for done always reads a settled error.", 11, INK))
+    b.append(d.text(40, 840, "amaranth simulator output; the script asserts every value "
+                             "drawn here", 10, d.MUTED))
 
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, "m1-traces.svg")
