@@ -407,3 +407,36 @@ without a command that turns a pointer into a read, the liveness half of the
 two-rule split had nothing to test it.
 
 Gates: 40 tests, GATE SIM OK at 385 ns, 14 EBR / 618 LUT4 / 268 FF.
+
+## Figures, second pass (2026-12-12)
+
+The author said the figures did not help him read `m1.py`. The first answer was
+a reading guide; he said it read no better than the code, and he was right. The
+code was then flattened into predicates and guards, and the question went to
+`openai/gpt-6.2-sol` (effort high, $0.0148, 2,218 tokens).
+
+Its verdict: "the six figures are a completeness inventory, not a reading aid."
+Keep data formats, which earns its space with one shared bit ruler. Add one
+semantic figure — a legality map of heap row against heap top, where the whole
+domain is well formed and only part of it is dereferenceable. Replace the FSM
+sheet with two edge-aligned traces, a successful CONS and a refused one,
+because "what did the refusal leave untouched" is not a question a state graph
+answers. Stop drawing the storyboard, the test map, the boot image, the state
+graph and the bus line.
+
+Applied: `m1-legality.svg` and `m1-traces.svg` added, four figures deleted with
+their generators, the command table moved to text where the checker prints it,
+and the contract now asks for documentation and a fixture rather than a picture
+per command.
+
+One disagreement, recorded: the checker's completeness gate earned its keep
+twice (it caught DEREF missing from the command list, and the untested
+READ_RBUF and READ_PBUF), so it stayed, with the "must be drawn" clause
+replaced by "must have a row and a fixture". Its output is now the command
+table the figures no longer carry.
+
+Two things the traces figure exposed while being built, both of which the
+prose had wrong: `err` is latched at the end of execute, one edge before
+`done` rises, so a host that waits for `done` always reads a settled error;
+and `q` holds in both CONS lanes, so a trace of `q` alone cannot distinguish
+a capture from a command that captured nothing — the capture lands on `obj`.

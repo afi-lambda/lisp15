@@ -1,14 +1,9 @@
-"""Emit the three M1 architecture diagrams as SVG."""
+"""Emit the two static M1 figures: architecture and data formats."""
 
 import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-
-from lisp15 import boot  # noqa: E402
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import test_inventory as inv  # noqa: E402
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "docs", "arch")
 INK = "#1f2933"
@@ -76,7 +71,7 @@ REGIONS = [
 
 def figure1():
     b = head(1200, 800, "LISP 1.5 on ECP5 — M1 architecture",
-             "command port, controller and the seven memory regions as implemented")
+             "command port and the seven memory regions, as implemented and as mapped")
     # host
     b.append(rect(30, 90, 240, 330, "#eef2f7", "#94a3b8"))
     b.append(text(50, 118, "HOST / testbench", 14, INK, weight="bold"))
@@ -91,28 +86,20 @@ def figure1():
     for p in ports_out:
         b.append(text(50, y, p, 12, BLUE, mono=True))
         y += 20
-    # controller
-    b.append(rect(320, 90, 280, 150, "#e8f0fe", "#3b82f6"))
-    b.append(text(340, 118, "M1 controller", 14, INK, weight="bold"))
-    for i, name in enumerate(["IDLE", "EXEC", "DONE"]):
-        b.append(rect(340 + i * 95, 140, 80, 34, "#ffffff", "#3b82f6"))
-        b.append(text(380 + i * 95, 162, name, 11, INK, anchor="middle", mono=True))
-        if i < 2:
-            b.append(line(420 + i * 95, 157, 435 + i * 95, 157))
-    b.append(text(340, 218, "one command per start pulse", 11, MUTED))
-    b.append(text(340, 234, "CAPTURE loads q, obj, err, hp, sp", 11, MUTED))
-    # results
-    b.append(rect(320, 270, 280, 150, "#f3f6fb", "#94a3b8"))
-    b.append(text(340, 298, "Result registers", 14, INK, weight="bold"))
-    for i, p in enumerate(["q <- region r_data", "obj ← allocated row", "err ← 0..4",
-                           "hp, sp ← pointers", "done ← 1 cycle"]):
-        b.append(text(340, 320 + i * 20, p, 11, INK, mono=True))
-    # links
-    b.append(line(270, 180, 320, 180))
-    b.append(text(295, 172, "cmd", 10, MUTED, anchor="middle"))
-    b.append(line(320, 350, 270, 350))
-    b.append(text(295, 342, "result", 10, MUTED, anchor="middle"))
-    b.append(line(460, 240, 460, 270))
+    # the middle column is text, not boxes: the three clocks are a rule, not a
+    # wiring diagram, and drawing state rectangles here added nothing.
+    b.append(text(320, 118, "one command, three clocks", 14, INK, weight="bold"))
+    for i, s in enumerate([
+            "IDLE    latch cmd, a, b, din",
+            "EXEC    strobes from the guards,",
+            "        err_code latched",
+            "DONE    capture q, obj, hp, sp",
+            "        raise done"]):
+        b.append(text(320, 148 + i * 20, s, 11, INK, mono=True))
+    b.append(text(320, 268, "q changes on the third edge, not the second:",
+                  11, MUTED))
+    b.append(text(320, 286, "the regions have one clock of read latency.",
+                  11, MUTED))
     # regions
     top = 90
     for i, (name, shape, blocks) in enumerate(REGIONS):
@@ -121,10 +108,9 @@ def figure1():
         b.append(text(710, y + 26, name, 13, INK, weight="bold", mono=True))
         b.append(text(710, y + 50, shape, 11, MUTED, mono=True))
         b.append(text(1150, y + 50, blocks, 11, REG_STROKE, anchor="end", mono=True))
-    # bus
-    b.append(line(600, 165, 660, 165, marker=False))
-    b.append(line(660, 90 + 42, 660, 90 + 6 * 94 + 42, marker=False))
-    b.append(line(660, 165, 660, 165, marker=False))
+    # regions are reached by the port, not by a bus: one bracket, no wiring
+    b.append(line(660, top + 42, 660, top + (len(REGIONS) - 1) * 94 + 42,
+                  "#94a3b8", 1.2, marker=False))
     for i in range(len(REGIONS)):
         y = top + i * 94 + 42
         b.append(line(660, y, 690, y))
@@ -205,149 +191,11 @@ def figure2():
     return svg(1200, 780, b)
 
 
-# ---------------------------------------------------------------- figure 3
-
-def figure3():
-    img = boot.build_boot()
-    b = head(1200, 900, "M1 boot image",
-             "26 symbols, 207 heap rows, HP = 207, first CONS returns row 207")
-
-    x0, x1 = 60, 1090
-    scale = (x1 - x0) / 4096
-    b.append(text(30, 100, "heap", 13, INK, weight="bold"))
-    used_w = 207 * scale
-    b.append(rect(x0, 108, x1 - x0, 48, "#f1f5f9", "#94a3b8", rx=4))
-    b.append(rect(x0, 108, used_w, 48, "#fed7aa", REG_STROKE, rx=4))
-    b.append(text(x0 + used_w + 120, 138, "free — 3 889 cells", 11, MUTED))
-    b.append(line(x0 + used_w / 2, 108, x0 + used_w / 2, 84, INK, 1))
-    b.append(text(x0 + used_w / 2 + 8, 80, "boot image: 207 cells", 11, INK))
-    b.append(text(x0, 176, "0", 10, MUTED))
-    b.append(text(x0 + used_w + 4, 176, "207 = HP", 11, REG_STROKE, weight="bold"))
-    b.append(text(x1, 176, "4095", 10, MUTED, anchor="end"))
-    b.append(line(x0 + used_w, 108, x0 + used_w, 156, REG_STROKE, 1, marker=False))
-
-    # table
-    rows = []
-    hp = 0
-    for i, (name, props) in enumerate(boot.SYMBOLS):
-        n = len(name)
-        cells = n + 2 + (2 if props else 0)
-        kind = ""
-        if props:
-            kind = {boot.APVAL_IND: "APVAL", boot.SUBR_IND: "SUBR",
-                    boot.FSUBR_IND: "FSUBR"}[props[0][0]]
-        rows.append((i, name, n, cells, hp, kind))
-        hp += cells
-    assert hp == 207, hp
-
-    ty = 236
-    b.append(text(60, ty, "idx", 11, MUTED, weight="bold"))
-    b.append(text(110, ty, "symbol", 11, MUTED, weight="bold"))
-    b.append(text(280, ty, "chars", 11, MUTED, weight="bold", anchor="end"))
-    b.append(text(350, ty, "cells", 11, MUTED, weight="bold", anchor="end"))
-    b.append(text(420, ty, "range", 11, MUTED, weight="bold"))
-    b.append(text(540, ty, "property", 11, MUTED, weight="bold"))
-    b.append(line(60, ty + 8, 1140, ty + 8, "#cbd5e1", 1, marker=False))
-
-    y = ty + 30
-    for i, name, n, cells, base, kind in rows:
-        if i % 2 == 0:
-            b.append(rect(52, y - 15, 1088, 20, "#f8fafc", "none", rx=3))
-        b.append(text(60, y, str(i), 11, INK, mono=True))
-        b.append(text(110, y, name, 11, INK, mono=True))
-        b.append(text(280, y, str(n), 11, MUTED, anchor="end", mono=True))
-        b.append(text(350, y, str(cells), 11, MUTED, anchor="end", mono=True))
-        b.append(text(420, y, f"{base}–{base + cells - 1}", 11, MUTED, mono=True))
-        b.append(text(540, y, kind, 11, REG_STROKE if kind else MUTED, mono=True))
-        y += 22
-
-    b.append(line(60, y + 6, 1140, y + 6, "#cbd5e1", 1, marker=False))
-    b.append(text(60, y + 28, "each symbol: one cell per name character, then a two-cell "
-                              "PNAME pair, then a two-cell property pair when present",
-                  11, MUTED))
-    b.append(text(60, y + 48, "NIL is symbol 0 and T is symbol 1; a symbol object is "
-                              "0x20000|index", 11, MUTED))
-    return svg(1200, 900, b)
-
-
-
-# ---------------------------------------------------------------- figure 4
-
-def wrap(s, width):
-    words, lines, cur = s.split(), [], ""
-    for w in words:
-        if len(cur) + len(w) + (1 if cur else 0) <= width:
-            cur = (cur + " " + w).strip()
-        else:
-            lines.append(cur)
-            cur = w
-    if cur:
-        lines.append(cur)
-    return lines
-
-
-def figure4():
-    groups = inv.grouped()
-    counts = inv.counts()
-    total = sum(counts.values())
-    row_h = 34
-    H = 250 + len(groups) * row_h + 90
-    b = head(1400, H, "M1 test map",
-             f"{total} tests in {len(counts)} files; each row is one fixture and the "
-             "tests that carry it")
-
-    cards = [
-        ("1", "HEAP-05 first", "pytest -q tests/test_m1.py::test_heap_05_first", "1 passed"),
-        ("2", "full suite", "pytest -q", f"{total} passed"),
-        ("3", "independent gate", "sh tools/gate_sim.sh  (Verilator)", "GATE SIM OK"),
-    ]
-    for i, (n, title, cmd, result) in enumerate(cards):
-        x = 40 + i * 450
-        b.append(rect(x, 84, 410, 92, "#eef2f7", "#94a3b8"))
-        b.append(text(x + 16, 112, n + "  " + title, 13, INK, weight="bold"))
-        b.append(text(x + 16, 136, cmd, 10, MUTED, mono=True))
-        b.append(text(x + 16, 160, result, 11, BLUE, weight="bold"))
-        if i < 2:
-            b.append(line(x + 412, 130, x + 446, 130))
-
-    cols = [(40, "fixture"), (160, "RTL tests (test_m1.py)"),
-            (640, "model tests (objects, boot, golden)"), (1010, "what it asserts")]
-    ty = 214
-    for x, name in cols:
-        b.append(text(x, ty, name, 11, MUTED, weight="bold"))
-    b.append(line(40, ty + 8, 1360, ty + 8, "#94a3b8", 1, marker=False))
-
-    y = ty + 30
-    for i, (fx, tests) in enumerate(groups.items()):
-        if i % 2 == 0:
-            b.append(rect(34, y - 16, 1332, row_h - 2, "#f8fafc", "none", rx=3))
-        t = inv.pick(tests)
-        rtl = inv.names(tests, rtl=True) or "-"
-        model = inv.names(tests, rtl=False) or "-"
-        b.append(text(40, y, fx, 10, REG_STROKE, weight="bold", mono=True))
-        b.append(text(160, y, rtl, 9, INK, mono=True))
-        for line_i, chunk in enumerate(wrap(model, 38)[:2]):
-            b.append(text(640, y + line_i * 12, chunk, 9, MUTED, mono=True))
-        for line_i, chunk in enumerate(wrap(t["claims"], 62)[:2]):
-            b.append(text(1010, y + line_i * 12, chunk, 9, MUTED))
-        y += row_h
-
-    b.append(line(40, y + 2, 1360, y + 2, "#94a3b8", 1, marker=False))
-    parts = " · ".join(f"{k.replace('test_', '').replace('.py', '')} {v}"
-                       for k, v in sorted(counts.items()))
-    b.append(text(40, y + 24, parts + f" = {total} tests", 11, INK))
-    b.append(text(40, y + 44, "titles and claims come from the test docstrings, so this "
-                              "table follows tests/ rather than a copy of it", 11, MUTED))
-    return svg(1400, H, b)
-
-
 def main():
     os.makedirs(OUT, exist_ok=True)
     files = {
         "m1-architecture.svg": figure1(),
         "m1-data-formats.svg": figure2(),
-        "m1-boot-image.svg": figure3(),
-        "m1-tests.svg": figure4(),
     }
     for name, body in files.items():
         path = os.path.join(OUT, name)

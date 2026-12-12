@@ -1,63 +1,78 @@
-"""Check that the figure set covers the machine, and that coverage is tested.
+"""The command table, as text, and the check that every row is exercised.
 
-The figures are derived from the code, which prevents drift. It does not prove
-that a behaviour is drawn, or that a drawn behaviour is checked. This script
-does that part: it compares the command table and the state graph in the
-figures with the module, then checks each command has a test that exercises it.
+Earlier this script proved that every command was drawn in a figure. That was
+the wrong gate: a command can be documented and tested without being a picture,
+and demanding a picture pushed decoration into the figures. What matters is that
+every command has a row here, that the row agrees with the module, and that a
+fixture exercises it or the gap is written down.
 
 Exit status is non-zero when something is missing, so it can be used as a gate.
 """
 
 import os
 import sys
+import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "src"))
 
 import test_inventory as inv  # noqa: E402
-import render_fsm as fsm  # noqa: E402
 from lisp15 import m1  # noqa: E402
+
+ARCH = os.path.join(HERE, "..", "docs", "arch")
+
+# code: (region, architectural effect, what lands in q, error)
+COMMANDS = {
+    0: ("-", "nothing", "-", "-"),
+    1: ("heap", "writes {a,b} at hp", "obj = 0x10000|hp, hp+1", "HEAP_FULL, INVALID"),
+    2: ("heap", "reads row a", "the 36-bit row", "-"),
+    3: ("syms", "reads record a", "the 36-bit record", "-"),
+    4: ("names", "reads entry a", "the 144-bit entry", "-"),
+    5: ("stack", "writes din at sp", "sp+1", "STACK_FULL"),
+    6: ("stack", "reads the frame at sp-1", "the 90-bit frame, sp-1", "STACK_EMPTY"),
+    7: ("stack", "reads the frame at sp-1", "the 90-bit frame", "-"),
+    8: ("ucode", "reads word a", "the 36-bit word", "-"),
+    9: ("rbuf", "reads char a", "one character", "-"),
+    10: ("pbuf", "reads char a", "one character", "-"),
+    11: ("-", "decodes a", "1 if well formed", "INVALID"),
+    12: ("-", "decodes a", "T for a cons, else NIL", "INVALID"),
+    13: ("-", "decodes a", "T for NIL, else NIL", "INVALID"),
+    14: ("-", "compares a and b", "T if equal, else NIL", "INVALID"),
+    15: ("heap, syms", "reads what a points at", "the row or the record", "INVALID"),
+}
+
+ERRORS = {0: "OK", 1: "HEAP_FULL", 2: "STACK_FULL", 3: "STACK_EMPTY", 4: "INVALID"}
 
 # Which fixture is supposed to exercise which command. Declared here so a
 # command with no fixture is visible rather than assumed.
 COVERED_BY = {
-    m1.CMD_CONS: ["HEAP-01", "HEAP-02", "CONS-01", "CONS-02", "CONS-03", "CONS-X", "CONS-Y"],
-    m1.CMD_READ_HEAP: ["HEAP-02", "HEAP-03"],
-    m1.CMD_READ_SYM: ["REGION"],
-    m1.CMD_READ_NAME: ["NAME", "REGION"],
-    m1.CMD_PUSH: ["STK-01", "STK-02"],
-    m1.CMD_POP: ["STK-01"],
-    m1.CMD_READ_STACK: ["STK-01"],
-    m1.CMD_READ_UCODE: ["REGION"],
-    m1.CMD_CHECK: ["OBJ-01"],
-    m1.CMD_ATOM: ["OBJ-01"],
-    m1.CMD_NULL: ["OBJ-01"],
-    m1.CMD_EQ: ["OBJ-05"],
-    m1.CMD_DEREF: ["CONS-03", "OBJ-01"],
+    1: ["HEAP-01", "HEAP-02", "CONS-01", "CONS-02", "CONS-03", "CONS-X", "CONS-Y"],
+    2: ["HEAP-02", "HEAP-03"],
+    3: ["REGION"],
+    4: ["NAME", "REGION"],
+    5: ["STK-01", "STK-02"],
+    6: ["STK-01"],
+    7: ["STK-01"],
+    8: ["REGION"],
+    11: ["OBJ-01"],
+    12: ["OBJ-01"],
+    13: ["OBJ-01"],
+    14: ["OBJ-05"],
+    15: ["CONS-03", "OBJ-01"],
 }
 
 # Gaps accepted on purpose, with the reason they are not tested yet.
 KNOWN_GAPS = {
-    m1.CMD_NOP: "no architectural effect; the strobe checks in CONS-X and "
-                "CONS-Y already prove that unrelated commands touch nothing",
-    m1.CMD_READ_RBUF: "region reserved for M7; only the read path exists, and "
-                      "it returns the zero-filled initial value",
-    m1.CMD_READ_PBUF: "region reserved for M7; same as READ_RBUF",
+    0: "no architectural effect; the strobe checks in CONS-X and CONS-Y "
+       "already prove that unrelated commands touch nothing",
+    9: "region reserved for M7; only the read path exists, and it returns the "
+       "zero-filled initial value",
+    10: "region reserved for M7; same as READ_RBUF",
 }
 
-EXPECTED_ERRORS = {
-    m1.CMD_CONS: [m1.ERR_HEAP_FULL, m1.ERR_INVALID],
-    m1.CMD_PUSH: [m1.ERR_STACK_FULL],
-    m1.CMD_POP: [m1.ERR_STACK_EMPTY],
-    m1.CMD_CHECK: [m1.ERR_INVALID],
-    m1.CMD_ATOM: [m1.ERR_INVALID],
-    m1.CMD_NULL: [m1.ERR_INVALID],
-    m1.CMD_EQ: [m1.ERR_INVALID],
-    m1.CMD_DEREF: [m1.ERR_INVALID],
-}
-
-ERR_NAME = {v: n for v, n in fsm.ERRORS}
+FIGURES = ("m1-architecture.svg", "m1-data-formats.svg", "m1-legality.svg",
+           "m1-traces.svg")
 
 
 def commands():
@@ -68,54 +83,65 @@ def commands():
 def main():
     problems = []
     fixtures = inv.grouped()
-    drawn = {code: name for code, name, _, _, _, _ in fsm.COMMANDS}
 
-    print(f"{'code':>4}  {'command':<12} {'in figure':<10} {'tested by':<28} error path")
-    print("-" * 84)
+    print(f"{'code':>4}  {'command':<11} {'region':<11} {'effect':<22} "
+          f"{'capture':<26} {'error':<18} tested by")
+    print("-" * 128)
     for code, const in commands():
         name = const[4:]
-        in_fig = "yes" if code in drawn else "NO"
-        if code not in drawn:
-            problems.append(f"command {name} ({code}) is not in the FSM figure")
+        if code not in COMMANDS:
+            problems.append(f"command {name} ({code}) has no row in this table")
+            continue
+        region, effect, capture, err = COMMANDS[code]
         cover = COVERED_BY.get(code, [])
-        missing = [f for f in cover if f not in fixtures]
-        for f in missing:
-            problems.append(f"{name}: fixture {f} does not exist")
+        for f in cover:
+            if f not in fixtures:
+                problems.append(f"{name}: fixture {f} does not exist")
         covered = [f for f in cover if f in fixtures]
-        label = ", ".join(covered) if covered else "NONE"
-        if not covered:
-            if code in KNOWN_GAPS:
-                label = "known gap"
-            else:
-                problems.append(f"command {name} ({code}) has no test fixture")
-        errs = EXPECTED_ERRORS.get(code, [])
-        err_label = ", ".join(ERR_NAME[e] for e in errs) if errs else "-"
-        print(f"{code:>4}  {name:<12} {in_fig:<10} {label:<28} {err_label}")
+        if covered:
+            label = ", ".join(covered)
+        elif code in KNOWN_GAPS:
+            label = "known gap"
+        else:
+            label = "NONE"
+            problems.append(f"command {name} ({code}) has no test fixture")
+        print(f"{code:>4}  {name:<11} {region:<11} {effect:<22} {capture:<26} "
+              f"{err:<18} {label}")
 
-    print()
-    for st in fsm.STATES:
-        if st not in fsm.actions if hasattr(fsm, "actions") else False:
-            problems.append(f"state {st} has no drawn actions")
-    print(f"states drawn: {', '.join(fsm.STATES)}")
-    print(f"error codes drawn: {', '.join(f'{v} {n}' for v, n in fsm.ERRORS)}")
+    for code in COMMANDS:
+        if code not in [c for c, _ in commands()]:
+            problems.append(f"table row {code} names no command in the module")
 
     for v, n in vars(m1).items():
-        if v.startswith("ERR_") and isinstance(n, int):
-            if n not in [e for e, _ in fsm.ERRORS]:
-                problems.append(f"error {v} is not in the figure")
+        if v.startswith("ERR_") and isinstance(n, int) and n not in ERRORS:
+            problems.append(f"error {v} ({n}) has no name in this table")
 
     print()
+    print("error codes: " + ", ".join(f"{k} {v}" for k, v in ERRORS.items()))
+
+    for name in FIGURES:
+        path = os.path.join(ARCH, name)
+        if not os.path.exists(path):
+            problems.append(f"figure {name} is missing")
+            continue
+        try:
+            ET.parse(path)
+        except ET.ParseError as exc:
+            problems.append(f"figure {name} is not valid XML: {exc}")
+    print(f"figures: {len(FIGURES)} present and well formed")
+
     if KNOWN_GAPS:
+        print()
         print("accepted gaps:")
         for code, why in KNOWN_GAPS.items():
             print(f"  - {code}: {why}")
-        print()
+    print()
     if problems:
         print(f"{len(problems)} problem(s):")
         for p in problems:
             print("  -", p)
         return 1
-    print("figure contract satisfied: every command and error is drawn and tested")
+    print("command table complete: every command is documented and exercised")
     return 0
 
 

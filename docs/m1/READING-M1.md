@@ -53,5 +53,8 @@ sentence halves the file when you are looking for where something happens.
 ## Where the figures fit
 
 `m1-architecture.svg` is section 0 and the regions in `__init__`.
-`m1-fsm.svg` is sections 2, 4 and 7: one row per command, matching one
-predicate per command in the code, and the state graph the code builds.
+`m1-traces.svg` is sections 3, 4 and 7: one CONS per lane, the guards, and what
+each of the three edges leaves behind. `m1-legality.svg` is the reason `CHECK`
+and `DEREF` are separate predicates. There is no state graph and no command
+table in a picture: the table is printed by `tools/check_figure_contract.py`,
+and the states are the three rows of the ruler above.
