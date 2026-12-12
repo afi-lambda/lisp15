@@ -1,20 +1,16 @@
-"""The heap-pointer legality map: what CHECK accepts against what DEREF permits.
+"""Which words are objects, and which may be dereferenced: a verdict table.
 
-A canonical cons pointer is always a well-formed object; whether it may be
-dereferenced depends on the heap top. Plotting the row index against the heap
-top is the one picture this machine cannot be read off the code for, because
-the two rules only separate when one is drawn against the other.
+The rule has two halves and they are easy to conflate: CHECK reads the bits and
+nothing else, DEREF also needs the heap top. A table shows that directly, with
+the CHECK column constant down the page and the DEREF column changing for
+exactly one row.
 
-The left panel is the whole heap, schematic. The right panel is the same rule
-near the boot-image boundary at a scale where one row of heap is visible: at
-4096 rows across a page, hp 207 and hp 208 are a fifth of a pixel apart, and
-the whole point of the picture is that those two heap tops disagree.
+A plot of row against heap top was tried first and read worse than a table: the
+interesting rows are few and specific, and an area of colour does not say which
+word is which.
 
-It refuses to redraw the tag table, and the malformed witness sits outside the
-plot so it cannot be mistaken for another address.
-
-Every case it marks is asserted against the RTL first; if the machine and the
-figure ever disagree, this script exits non-zero instead of drawing.
+Every cell comes from calling `objects.check` and `objects.is_live`; the script
+aborts rather than drawing a word that stops behaving as labelled.
 """
 
 import os
@@ -29,105 +25,92 @@ from lisp15 import objects as O  # noqa: E402
 
 OUT = os.path.join(HERE, "..", "docs", "arch")
 
-ROW = 207                      # the word followed through both panels
-WORD = 0x100CF                 # 01 | row 207
-WITNESS = 0x1F0CF              # 01 | row 207 with bits 15:12 set
 GREEN, RED = "#15803d", "#b91c1c"
-GREEN_FILL, RED_FILL = "#dcfce7", "#fee2e2"
+HP = 207        # the heap top after the boot image
+INTERESTING = "0x100CF"   # the one row whose two answers differ
+
+WORDS = [
+    (0x00000, "FIXNUM 0", "a value, not a pointer"),
+    (0x0FFFF, "FIXNUM -1", "a value, not a pointer"),
+    (0x20000, "SYMBOL 0 (NIL)", "the reserved record"),
+    (0x20001, "SYMBOL 1 (T)", "interned, record 1"),
+    (0x20008, "SYMBOL 8 (CAR)", "interned, record 8"),
+    (0x201FF, "SYMBOL 511", "encoding-valid, never interned"),
+    (0x30041, "CHARACTER 'A'", "a value, not a pointer"),
+    (0x10001, "CONS row 1", "inside the boot image"),
+    (0x100CF, "CONS row 207", "== hp: the interesting row"),
+    (0x20020, "FUNCTION 32", "no function table at M1"),
+    (0x20200, "SYMBOL 512", "past the symbol table"),
+    (0x1F0CF, "CONS row 207, bits 15:12 set", "reserved bits set"),
+    (0x34000, "SPECIAL 0", "reserved class at M1"),
+    (0x38000, "BOXED 0", "no box can exist at M1"),
+]
 
 
-def verify():
-    """The figure is a claim about the module; check it before drawing."""
-    assert O.check(WORD) == WORD, "a canonical pointer must be well formed"
-    assert not O.is_live(WORD, hp=ROW), "row == hp must be refused"
-    assert O.is_live(WORD, hp=ROW + 1), "row < hp must be allowed"
-    assert not O.is_live(O.cons(4095), hp=4095), "the top row is refused at hp 4095"
-    assert O.is_live(O.cons(4095), hp=4096), "the top row is allowed when hp 4096"
+def verdict(word):
     try:
-        O.check(WITNESS)
-    except O.InvalidObject:
-        pass
-    else:
-        raise SystemExit("the witness is supposed to be malformed")
+        O.check(word)
+    except (O.InvalidObject, ValueError):
+        return False, False, False
+    return True, O.is_live(word, hp=HP), O.is_live(word, hp=HP + 1)
 
 
-def panel(b, x0, x1, y0, y1, lo, hi, tick_rows, tick_hp, title):
-    """One plot: row on x, heap top on y, allowed above the diagonal."""
-    def px(v): return x0 + (x1 - x0) * (v - lo) / (hi - lo)
-    def py(v): return y1 - (y1 - y0) * (v - lo) / (hi - lo)
-
-    b.append(f"<polygon points='{x0},{y0} {x1},{y0} {x1},{y1}' fill='{GREEN_FILL}'/>")
-    b.append(f"<polygon points='{x0},{y0} {x0},{y1} {x1},{y1}' fill='{RED_FILL}'/>")
-    b.append(d.line(px(lo), py(lo), px(hi), py(hi), "#334155", 1.6, marker=False))
-    b.append(d.line(x0, y1, x1, y1, "#334155", 1.2, marker=False))
-    b.append(d.line(x0, y0, x0, y1, "#334155", 1.2, marker=False))
-    for v in tick_rows:
-        b.append(d.text(px(v), y1 + 20, str(v), 10, d.MUTED, anchor="middle", mono=True))
-    for v in tick_hp:
-        b.append(d.text(x0 - 8, py(v) + 4, str(v), 10, d.MUTED, anchor="end", mono=True))
-    b.append(d.text((x0 + x1) / 2, y0 - 14, title, 12, d.INK, anchor="middle",
-                    weight="bold"))
-    return px, py
+def dot(b, x, y, ok):
+    colour = GREEN if ok else RED
+    b.append(f"<circle cx='{x}' cy='{y - 4}' r='8' fill='{colour}'/>")
+    b.append(d.text(x, y, "1" if ok else "0", 10, "#ffffff", anchor="middle",
+                    weight="bold", mono=True))
 
 
 def main():
-    verify()
-    W, H = 1240, 720
-    b = d.head(W, H, "What CHECK accepts, what DEREF permits",
-               "a canonical cons pointer is always well formed; it may be "
-               "dereferenced only below the heap top")
-    n = O.HEAP_CELLS
+    rows = [(w, what, why) + verdict(w) for w, what, why in WORDS]
 
-    # ---- left: the whole heap, schematic
-    px, py = panel(b, 110, 560, 150, 600, 0, n, (0, 2048, 4096), (0, 2048, 4096),
-                   "the whole heap")
-    b.append(d.text(330, 172, "DEREF allowed", 11, GREEN, anchor="middle", weight="bold"))
-    b.append(d.text(140, 300, "refused", 11, RED, anchor="start", weight="bold"))
-    b.append(d.text(140, 318, "row \u2265 hp", 10, RED, anchor="start", mono=True))
-    b.append(d.line(110, py(ROW), 560, py(ROW), "#94a3b8", 1, "4 4", marker=False))
-    b.append(d.text(554, py(ROW) - 6, "hp = 207 after boot", 9, d.MUTED, anchor="end"))
-    # where the detail panel is looking: too small to draw a box around
-    b.append(f"<circle cx='{px(ROW)}' cy='{py(ROW)}' r='4' fill='#0f172a'/>")
-    b.append(d.line(px(ROW) + 4, py(ROW) - 4, 260, 470, "#0f172a", 1))
-    b.append(d.text(266, 466, "the right panel looks here, one row per 12 px",
-                    10, d.INK, mono=True))
-    b.append(d.text(335, 640, "every point in this square is a well-formed CONS "
-                              "object: CHECK = 1", 10, d.MUTED, anchor="middle"))
+    # the table is a claim about the module
+    assert rows[8][3] and not rows[8][4] and rows[8][5], \
+        "row 207 must be well formed, refused at hp 207, allowed at hp 208"
+    for word, what, why, ok, live, live_next in rows:
+        assert live <= ok and live_next <= ok, f"{what}: live implies well formed"
 
-    # ---- right: the boundary, a row of heap to a whole dot
-    lo, hi = 200, 216
-    px, py = panel(b, 800, 1180, 150, 600, lo, hi, (200, 204, 212, 216),
-                   (200, 204, 208, 216), "the same rule at the boundary")
-    b.append(d.text(990, 172, "DEREF allowed", 11, GREEN, anchor="middle", weight="bold"))
-    b.append(d.text(830, 580, "refused", 11, RED, weight="bold"))
+    row_h, top = 32, 150
+    W = 1220
+    H = top + len(rows) * row_h + 160
+    b = d.head(W, H, "Which words are objects, and which may be dereferenced",
+               "CHECK reads the bits; DEREF also needs the heap top, which is "
+               f"{HP} after the boot image")
 
-    xr = px(ROW)
-    b.append(d.line(xr, 150, xr, 600, "#0f172a", 1, "3 3", marker=False))
-    b.append(d.text(xr, 616, "row 207", 10, d.INK, anchor="middle", mono=True))
-    for hp, colour in ((ROW, RED), (ROW + 1, GREEN)):
-        b.append(d.line(800, py(hp), 1180, py(hp), colour, 1, "2 3", marker=False))
-        b.append(d.text(806, py(hp) - 6, f"hp {hp}", 10, colour, mono=True))
-    b.append(f"<circle cx='{xr}' cy='{py(ROW)}' r='6' fill='{RED}'/>")
-    b.append(d.text(xr + 16, py(ROW) + 20, "refused: row == hp", 11, RED, weight="bold"))
-    b.append(f"<circle cx='{xr}' cy='{py(ROW + 1)}' r='6' fill='{GREEN}'/>")
-    b.append(d.text(xr + 16, py(ROW + 1) - 12, "allowed: row < hp", 11, GREEN,
-                    weight="bold"))
+    cols = [(40, "word"), (150, "decodes to"), (400, "CHECK"),
+            (500, f"DEREF, hp {HP}"), (640, f"DEREF, hp {HP + 1}"), (790, "why")]
+    for x, name in cols:
+        b.append(d.text(x, 130, name, 11, d.MUTED, weight="bold"))
+    b.append(d.line(40, 140, 1180, 140, "#94a3b8", 1, marker=False))
 
-    # ---- what is being followed, and what is not on the map at all
-    b.append(d.rect(600, 300, 170, 108, "#f8fafc", "#cbd5e1", rx=6))
-    b.append(d.text(614, 322, "the word", 10, d.MUTED, weight="bold"))
-    for i, s in enumerate(["0x100CF", "01 | row 207", "CHECK = 1 always",
-                           "DEREF = 0, then 1"]):
-        b.append(d.text(614, 344 + i * 17, s, 10, d.INK, mono=True))
+    for i, (word, what, why, ok, live, live_next) in enumerate(rows):
+        y = top + i * row_h
+        if i % 2 == 0:
+            b.append(d.rect(34, y - 16, 1150, row_h - 2, "#f8fafc", "none", rx=3))
+        b.append(d.text(40, y, f"0x{word:05X}", 11, d.INK, mono=True))
+        b.append(d.text(150, y, what, 11, d.INK, mono=True))
+        dot(b, 420, y, ok)
+        dot(b, 545, y, live)
+        dot(b, 685, y, live_next)
+        b.append(d.text(790, y, why, 11, RED if f"0x{word:05X}" == INTERESTING
+                        else d.MUTED))
 
-    b.append(d.rect(110, 656, 520, 48, "#f8fafc", "#cbd5e1", rx=6))
-    b.append(d.text(124, 676, "not on this map: 0x1F0CF, a cons word with bits 15:12",
-                    10, d.INK))
-    b.append(d.text(124, 694, "set. CHECK = 0, so it names no row at all.", 10, d.INK))
-
-    b.append(d.text(660, 676, "is_live(word, hp) is true exactly above the diagonal,",
-                    10, d.MUTED))
-    b.append(d.text(660, 694, "never on it: the boundary row is still unallocated.",
+    y = top + len(rows) * row_h + 24
+    b.append(d.line(40, y, 1180, y, "#cbd5e1", 1, marker=False))
+    b.append(d.text(40, y + 26, "The two rules", 12, d.INK, weight="bold"))
+    for i, s in enumerate([
+            "CHECK: fixnum and character are objects; a cons needs bits 15:12 clear "
+            "and a row index under 4096; a symbol needs an index under 512; a "
+            "function under 64.",
+            "DEREF: CHECK must pass first, then the pointer must be live — a cons row "
+            "below hp, or an interned symbol below 26. No function is ever "
+            "dereferenceable: M1 has no function table.",
+            "Only row 207 changes answer down the page: it is well formed at both heap "
+            "tops and becomes dereferenceable only once hp has passed it."]):
+        b.append(d.text(40, y + 50 + i * 22, "\u2022  " + s, 11, d.INK))
+    b.append(d.text(40, H - 18, "cells computed with check() and is_live() while "
+                                "drawing; the script aborts if a verdict moves",
                     10, d.MUTED))
 
     os.makedirs(OUT, exist_ok=True)

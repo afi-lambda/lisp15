@@ -12,9 +12,9 @@ code makes hard:
 - **architecture** — what exists, at what width, and what it costs on the part;
 - **data formats** — one shared bit ruler, so tag, payload and packed rows can
   be compared instead of read off slices;
-- **legality** — encoding validity against liveness, plotted against the heap
-  top, because the two rules only separate when drawn against each other;
-- **traces** — a successful and a refused command on the same edge ruler,
+- **legality** — one row per kind of word, CHECK against DEREF at two heap
+  tops, because the two rules only separate when the same word is asked twice;
+- **traces** — a successful and a refused command on the same clock ruler,
   because "what did the refusal leave untouched" is invisible in a state graph.
 
 Documentation that used to be a picture is now text: the command table below,
@@ -36,7 +36,7 @@ rendered by `tools/check_figure_contract.py`, and the boot image contents in
 | O9 | every opcode and its architectural effect | command table (text) | one fixture per command, listed by the checker |
 | O10 | which error wins, and that a failure changes nothing | traces, command table | `test_cons_rejects_invalid_operands`, `test_cons_issues_no_read_strobe`, `test_heap_04_exhaustion`, `test_stk_02_overflow` |
 | O11 | boot image composition and size | `M1-EXIT.md`, `test_golden` | `test_boot_counts`, `test_boot_matches_golden` |
-| O12 | the boundary between a well-formed pointer and a live one | legality | `test_obj_01_check_and_deref_are_different`, legality's own `verify()` |
+| O12 | which words are objects, and which of those may be dereferenced | legality table | `test_obj_01_check_and_deref_are_different`, legality's own assertions |
 
 ## Deliberately not drawn
 
