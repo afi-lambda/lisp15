@@ -34,7 +34,11 @@ CONS_207 = 0x100CF       # what the successful command returns
 HP0 = 207                # the boot image ends here
 BLUE, ORANGE, GREY, INK = "#2563eb", "#c2410c", "#94a3b8", "#1f2933"
 
-PHASES = ("idle", "execute", "decide", "capture", "idle")
+# One label per sampled period, in the state the sample was taken in. The
+# earlier labels (idle, execute, decide, capture) named events that are not
+# states; these are the FSM's own names plus the event the period shows.
+PHASES = ("IDLE  request", "EXEC  strobes", "EXEC  err latched",
+          "DONE  capture", "IDLE  quiet")
 X0, X1 = 250, 1160
 
 
@@ -205,8 +209,11 @@ def main():
                              "hp never changes.", 11, INK))
     b.append(d.text(40, 820, "err rises one edge before done, so a host that waits "
                              "for done always reads a settled error.", 11, INK))
-    b.append(d.text(40, 840, "amaranth simulator output; the script asserts every value "
-                             "drawn here", 10, d.MUTED))
+    b.append(d.text(40, 840, "the five periods are IDLE, EXEC, EXEC, DONE, IDLE as "
+                             "sampled; err is latched on the edge that leaves EXEC and "
+                             "done rises on the edge that leaves DONE", 9, d.MUTED))
+    b.append(d.text(40, 856, "amaranth simulator output; the script asserts every value "
+                             "drawn here", 9, d.MUTED))
 
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, "m1-traces.svg")

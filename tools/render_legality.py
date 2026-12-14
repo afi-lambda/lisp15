@@ -1,58 +1,46 @@
 """Which words are objects, and which may be dereferenced: a verdict table.
 
-The rule has two halves and they are easy to conflate: CHECK reads the bits and
-nothing else, DEREF also needs the heap top. A table shows that directly, with
-the CHECK column constant down the page and the DEREF column changing for
-exactly one row.
+This is the appendix to the word plane: the same sixteen witness words, one row
+each, with a column per question. The plane shows the whole domain and cannot
+be quoted; this table can be scanned.
 
-A plot of row against heap top was tried first and read worse than a table: the
-interesting rows are few and specific, and an area of colour does not say which
-word is which.
-
-Every cell comes from calling `objects.check` and `objects.is_live`; the script
-aborts rather than drawing a word that stops behaving as labelled.
+The rows are not written here. They come from `tools/figures_model.py`, which
+states the expected verdicts, checks them against `objects.check` and
+`objects.is_live`, and asserts the claims the figure makes. A row that stops
+behaving moves the script to a non-zero exit instead of redrawing the lie.
 """
 
 import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "src"))
 sys.path.insert(0, HERE)
 
-import render_diagrams as d  # noqa: E402
-from lisp15 import objects as O  # noqa: E402
+import render_diagrams as d          # noqa: E402
+import figures_model as F            # noqa: E402
 
 OUT = os.path.join(HERE, "..", "docs", "arch")
 
 GREEN, RED = "#15803d", "#b91c1c"
-HP = 207        # the heap top after the boot image
-INTERESTING = "0x100CF"   # the one row whose two answers differ
-
-WORDS = [
-    (0x00000, "FIXNUM 0", "a value, not a pointer"),
-    (0x0FFFF, "FIXNUM -1", "a value, not a pointer"),
-    (0x20000, "SYMBOL 0 (NIL)", "the reserved record"),
-    (0x20001, "SYMBOL 1 (T)", "interned, record 1"),
-    (0x20008, "SYMBOL 8 (CAR)", "interned, record 8"),
-    (0x201FF, "SYMBOL 511", "encoding-valid, never interned"),
-    (0x30041, "CHARACTER 'A'", "a value, not a pointer"),
-    (0x10001, "CONS row 1", "inside the boot image"),
-    (0x100CF, "CONS row 207", "== hp: the interesting row"),
-    (0x20020, "FUNCTION 32", "no function table at M1"),
-    (0x20200, "SYMBOL 512", "past the symbol table"),
-    (0x1F0CF, "CONS row 207, bits 15:12 set", "reserved bits set"),
-    (0x34000, "SPECIAL 0", "reserved class at M1"),
-    (0x38000, "BOXED 0", "no box can exist at M1"),
-]
+HP = 207                                  # the heap top after the boot image
+INTERESTING = 0x100CF                      # the one word whose answers differ
 
 
-def verdict(word):
+def row_of(word, what, ok, live):
+    """The verdicts at both heap tops, plus the sentence the three imply."""
     try:
-        O.check(word)
-    except (O.InvalidObject, ValueError):
-        return False, False, False
-    return True, O.is_live(word, hp=HP), O.is_live(word, hp=HP + 1)
+        next_live = F.O.is_live(word, HP + 1) if ok else False
+    except F.O.InvalidObject:
+        next_live = False
+    if not ok:
+        shows = "not an encoding: refused on the bits alone"
+    elif live:
+        shows = "well formed and followable"
+    elif next_live:
+        shows = "the boundary: well formed, and follows once hp passes it"
+    else:
+        shows = "well formed, nothing to follow"
+    return word, what, ok, live, next_live, shows
 
 
 def dot(b, x, y, ok):
@@ -63,38 +51,41 @@ def dot(b, x, y, ok):
 
 
 def main():
-    rows = [(w, what, why) + verdict(w) for w, what, why in WORDS]
+    rows = [row_of(w, what, ok, live) for w, what, ok, live in F.witnesses()]
 
     # the table is a claim about the module
-    assert rows[8][3] and not rows[8][4] and rows[8][5], \
-        "row 207 must be well formed, refused at hp 207, allowed at hp 208"
-    for word, what, why, ok, live, live_next in rows:
-        assert live <= ok and live_next <= ok, f"{what}: live implies well formed"
+    boundary = [r for r in rows if r[0] == INTERESTING]
+    assert len(boundary) == 1, "the boundary word must be in the table"
+    assert boundary[0][2] and not boundary[0][3] and boundary[0][4], boundary[0]
+    assert any(r[2] and not r[3] and not r[4] and "FUNCTION" in r[1] for r in rows), \
+        "a function must be shown well formed and never followable"
+    for word, what, ok, live, next_live, _ in rows:
+        assert live <= ok and next_live <= ok, f"{what}: live implies well formed"
 
     row_h, top = 32, 150
     W = 1220
-    H = top + len(rows) * row_h + 160
+    H = top + len(rows) * row_h + 170
     b = d.head(W, H, "Which words are objects, and which may be dereferenced",
                "CHECK reads the bits; DEREF also needs the heap top, which is "
                f"{HP} after the boot image")
 
-    cols = [(40, "word"), (150, "decodes to"), (400, "CHECK"),
-            (500, f"DEREF, hp {HP}"), (640, f"DEREF, hp {HP + 1}"), (790, "why")]
+    cols = [(40, "word"), (150, "decodes to"), (470, "CHECK"),
+            (560, f"DEREF, hp {HP}"), (690, f"DEREF, hp {HP + 1}"), (810, "so")]
     for x, name in cols:
         b.append(d.text(x, 130, name, 11, d.MUTED, weight="bold"))
     b.append(d.line(40, 140, 1180, 140, "#94a3b8", 1, marker=False))
 
-    for i, (word, what, why, ok, live, live_next) in enumerate(rows):
+    for i, (word, what, ok, live, next_live, shows) in enumerate(rows):
         y = top + i * row_h
         if i % 2 == 0:
             b.append(d.rect(34, y - 16, 1150, row_h - 2, "#f8fafc", "none", rx=3))
         b.append(d.text(40, y, f"0x{word:05X}", 11, d.INK, mono=True))
         b.append(d.text(150, y, what, 11, d.INK, mono=True))
-        dot(b, 420, y, ok)
-        dot(b, 545, y, live)
-        dot(b, 685, y, live_next)
-        b.append(d.text(790, y, why, 11, RED if f"0x{word:05X}" == INTERESTING
-                        else d.MUTED))
+        dot(b, 490, y, ok)
+        dot(b, 600, y, live)
+        dot(b, 730, y, next_live)
+        b.append(d.text(810, y, shows, 9,
+                        RED if word == INTERESTING else d.MUTED))
 
     y = top + len(rows) * row_h + 24
     b.append(d.line(40, y, 1180, y, "#cbd5e1", 1, marker=False))
@@ -106,11 +97,12 @@ def main():
             "DEREF: CHECK must pass first, then the pointer must be live — a cons row "
             "below hp, or an interned symbol below 26. No function is ever "
             "dereferenceable: M1 has no function table.",
-            "Only row 207 changes answer down the page: it is well formed at both heap "
-            "tops and becomes dereferenceable only once hp has passed it."]):
+            "Only 0x100CF changes answer down the page: well formed at both heap tops, "
+            "dereferenceable only once hp has passed it."]):
         b.append(d.text(40, y + 50 + i * 22, "\u2022  " + s, 11, d.INK))
-    b.append(d.text(40, H - 18, "cells computed with check() and is_live() while "
-                                "drawing; the script aborts if a verdict moves",
+    b.append(d.text(40, H - 18, "rows, decodings and verdicts come from "
+                                "tools/figures_model.py, which asserts them before "
+                                "drawing; the whole domain is the word plane",
                     10, d.MUTED))
 
     os.makedirs(OUT, exist_ok=True)

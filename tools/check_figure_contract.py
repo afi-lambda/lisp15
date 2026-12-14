@@ -71,7 +71,7 @@ KNOWN_GAPS = {
     10: "region reserved for M7; same as READ_RBUF",
 }
 
-FIGURES = ("m1-architecture.svg", "m1-data-formats.svg", "m1-legality.svg",
+FIGURES = ("m1-floorplan.svg", "m1-wordplane.svg", "m1-legality.svg",
            "m1-traces.svg")
 
 
