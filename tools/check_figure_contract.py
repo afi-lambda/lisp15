@@ -73,7 +73,7 @@ KNOWN_GAPS = {
 
 FIGURES = ("m1-floorplan.svg", "m1-wordplane.svg", "m1-bootimage.svg",
            "m1-command.svg", "m1-commands.svg", "m1-legality.svg",
-           "m1-traces.svg")
+           "m1-traces.svg", "m2-dispatch.svg")
 
 
 def commands():

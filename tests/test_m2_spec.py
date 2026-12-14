@@ -104,3 +104,40 @@ def test_m2_prose_and_data_name_the_same_claims():
 
     spec = m2_spec.load()
     assert m2_spec.check_claims(spec) is True
+
+
+# ------------------------------------------------------------------- the panel
+
+def svg(name="m2-dispatch.svg"):
+    with open(os.path.join(os.path.dirname(__file__), "..", "docs", "arch", name)) as f:
+        return f.read()
+
+
+def test_m2_panel_prints_the_classifier():
+    """M2-06 - the panel's numbers are the enumeration's numbers
+    Claims: every class appears with its exact count, the headline lane counts are the derived ones, and the err code is the spec's
+    """
+    import m2_spec
+
+    spec = m2_spec.load()
+    counts = m2_spec.check_classifier(spec)["counts"]
+    text = svg()
+    for cls, n in counts.items():
+        assert cls in text, cls
+        assert f"{n:,}" in text, (cls, n)
+    assert f"{sum(counts.values()):,}" in text
+    assert "M2 \u2014 specified, not built" in text
+    assert "instance of symbol 0, not a lane" in text
+    assert f"err = {m2_spec.err_codes(spec)['invalid']}" in text
+
+
+def test_m2_panel_refuses_what_the_spec_refuses():
+    """M2-07 - the panel cannot imply what the spec says is not there
+    Claims: no QUOTE, no resource number, no one-edge claim, no named role for bits 35:27, and no CDR(NIL) = NIL
+    """
+    text = svg()
+    for forbidden in ("QUOTE", "LUT", "EBR", "one edge", "function table",
+                      "CDR(NIL) = NIL", "flags 35:27", "reserved 35:27"):
+        assert forbidden not in text, forbidden
+    assert "unnamed 35:27" in text, "the unnamed field must be drawn, and unnamed"
+    assert "0x10003" in text, "CDR of NIL must show the plist pointer it actually returns"

@@ -18,6 +18,7 @@ table, the boot image contents, the port list — is generated text, produced by
 | `m1-commands.svg` | all sixteen codes at once: which region each strobes, what it captures, what it raises | `tools/render_atlas.py` |
 | `m1-legality.svg` | the same verdicts as sixteen rows you can quote | `tools/render_legality.py` |
 | `m1-traces.svg` | a successful and a refused command on the same clock ruler | `tools/render_traces.py` |
+| `m2-dispatch.svg` | M2, specified and not built: the operand space and what CAR and CDR do with each class | `tools/render_m2.py` |
 
 Read them in that order. The floor plan gives the reader somewhere to put a
 fact; the word plane says which words may name something in it; the boot figure
@@ -47,6 +48,13 @@ before any figure can use them:
   region its own name promises, that DEREF reads both pointer regions and that
   NOP touches nothing.
 
+`tools/render_m2.py` is the one figure that draws something not built. It runs
+`tools/m2_spec.py`'s checks first and refuses to draw if a derived claim stops
+holding, it takes every class, count, predicate and action from
+`docs/m2/m2-spec.json`, and it carries "M2 - specified, not built" on its face.
+Its test forbids the words the spec refuses to claim: no QUOTE cell, no resource
+number, no one-edge timing, no named role for the record's unused bits.
+
 `tools/render_command.py` and `tools/render_traces.py` simulate before drawing
 and assert every value they plot: the strobe and its address in EXEC, the
 captured object, the heap top on both lanes, the absent write on the refused
@@ -74,5 +82,6 @@ Regenerate with:
     .venv/bin/python tools/render_atlas.py
     .venv/bin/python tools/render_legality.py
     .venv/bin/python tools/render_traces.py
+    .venv/bin/python tools/render_m2.py           # runs the M2 spec's validator first
     .venv/bin/python tools/check_figure_contract.py
     .venv/bin/python -m pytest tests/test_figures.py

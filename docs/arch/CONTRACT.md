@@ -5,7 +5,8 @@ it, which prevents drift, but derivation proves nothing about completeness: a
 figure generated from the code cannot tell you a behaviour is missing from the
 drawing, only that the drawing matches the code.
 
-The set is a sequence of seven, not an inventory of seven. Each owns one coordinate
+The set is a sequence of eight, not an inventory of eight. The first seven
+teach M1, which is built; the eighth specifies M2, which is not. Each owns one coordinate
 system or one moment, and the reader walks them in order:
 
 - **floorplan** — one scale for every region: rows vertical, bits horizontal,
@@ -21,6 +22,9 @@ system or one moment, and the reader walks them in order:
   strobes, what it captures, what it can raise;
 - **legality** — the appendix to the plane: sixteen witness words in rows you
   can quote;
+- **M2 dispatch** — the operand space of M2, every class of 18-bit word and what
+  each of the two new commands does with it, marked as a specification rather than
+  an observation;
 - **traces** — a successful and a refused command on the same clock ruler,
   because "what did the refusal leave untouched" is invisible in a state graph.
 
@@ -43,6 +47,7 @@ and the port list, which is now a row of the floor plan rather than a box.
 | O9 | every opcode and its architectural effect | command atlas, command table (text) | one fixture per command, listed by the checker; `test_figures.py::test_command_sweep_claims` |
 | O10 | which error wins, and that a failure changes nothing | command panel, traces, command table | `test_cons_rejects_invalid_operands`, `test_cons_issues_no_read_strobe`, `test_heap_04_exhaustion`, `test_stk_02_overflow` |
 | O11 | boot image composition and size, and how a symbol reaches its name | boot image panel, `M1-EXIT.md`, floorplan occupancy | `test_boot_counts`, `test_boot_matches_golden`, `figures_model.boot_rows`, `test_figures.py::test_boot_image_claims` |
+| O13 | what M2 adds, class by class, and that none of it is built yet | M2 dispatch, `docs/m2/M2-SPEC.md` | `tools/m2_spec.py --check`, `test_figures`-style panel tests in `tests/test_m2_spec.py` |
 | O12 | which words are objects, and which of those may be dereferenced | wordplane (whole domain), legality (witnesses) | `test_obj_01_check_and_deref_are_different`, `figures_model.plane_claims`, `test_figures.py::test_plane_rule_is_the_rtl_rule` |
 
 ## Deliberately not drawn
@@ -82,6 +87,7 @@ makes the check fail.
     .venv/bin/python tools/render_atlas.py        # sweeps all sixteen codes
     .venv/bin/python tools/render_legality.py     # the same rows, as a table
     .venv/bin/python tools/render_traces.py       # simulates before drawing
+    .venv/bin/python tools/render_m2.py           # specification, not observation
     .venv/bin/python tools/check_figure_contract.py
 
 The last command exits non-zero if a command has no row in the table, no
