@@ -1,0 +1,344 @@
+{
+  "milestone": "M2",
+  "title": "Elementary operations - CAR, CDR, and the two-region dispatch",
+  "version": "0.1",
+  "date": "2026-12-14",
+  "notes": [
+    "kind=derived: the number or rule already exists in M1; tools/m2_spec.py asserts it against src/lisp15/ and fails if it drifts.",
+    "kind=decided: M2 chooses it, nothing in the machine proves it yet, so it carries a revisit_at milestone.",
+    "Nothing here is copied from a drawing. The M2 overlay is generated from this file, so a wrong claim is a wrong page, and the validator runs before the renderer.",
+    "JSON rather than YAML so that loading this spec needs no dependency beyond the standard library."
+  ],
+  "source": [
+    "lisp15-fpga-language-specification.md section 4, decisions 4.1 and 4.2",
+    "lisp15-fpga-test-plan.md section 6",
+    "docs/m1/M1-EXIT.md, carried to later milestones",
+    "docs/m0/M0-R2-data-formats.md, the 18-bit encoding"
+  ],
+  "claims": [
+    {
+      "id": "M2-01",
+      "kind": "derived",
+      "statement": "M2 adds exactly two commands, CAR and CDR. The command port is four bits wide for sixteen codes, so the first two additions widen it to five; nothing else in the port changes.",
+      "source": "docs/m1/M1-EXIT.md (sixteen codes), src/lisp15/m1.py",
+      "value": {
+        "m1_commands": 16,
+        "new_commands": [
+          "CAR",
+          "CDR"
+        ],
+        "cmd_width_before": 4,
+        "cmd_width_after": 5,
+        "car_code": 16,
+        "cdr_code": 17
+      }
+    },
+    {
+      "id": "M2-02",
+      "kind": "derived",
+      "statement": "CAR of a live cons row returns the row's car field, bits 17:0 of the 36-bit row, as an 18-bit object.",
+      "source": "lisp15-fpga-language-specification.md 4, docs/m0/M0-R2-data-formats.md",
+      "value": {
+        "region": "heap",
+        "field": "car",
+        "bits": [
+          17,
+          0
+        ],
+        "result_width": 18
+      }
+    },
+    {
+      "id": "M2-03",
+      "kind": "derived",
+      "statement": "CDR of a live cons row returns the row's cdr field, bits 35:18, as an 18-bit object. The row is read whole and the field selected afterwards; CDR is not a second memory port.",
+      "source": "lisp15-fpga-language-specification.md 4, docs/m0/M0-R2-data-formats.md",
+      "value": {
+        "region": "heap",
+        "field": "cdr",
+        "bits": [
+          35,
+          18
+        ],
+        "result_width": 18
+      }
+    },
+    {
+      "id": "M2-04",
+      "kind": "derived",
+      "statement": "CDR of an interned symbol returns the symbol record's plist field, bits 26:9, which is itself an object pointer. The record layout is M1's.",
+      "source": "lisp15-fpga-language-specification.md 4.1, src/lisp15/boot.py",
+      "value": {
+        "region": "syms",
+        "field": "plist",
+        "bits": [
+          26,
+          9
+        ],
+        "result_width": 18
+      }
+    },
+    {
+      "id": "M2-05",
+      "kind": "decided",
+      "statement": "CAR refuses every object that is not a live cons: interned symbols including NIL, fixnums, characters, functions, words that fail the encoding test, and well-formed pointers at or past the heap top. A refusal asserts no read strobe, writes nothing, leaves hp and sp alone, and settles err one edge before done rises.",
+      "source": "lisp15-fpga-language-specification.md 4.1 - CAR of an atom signals an invalid-operand error",
+      "revisit_at": "M5",
+      "value": {
+        "accepts": [
+          "cons"
+        ],
+        "refuses": [
+          "symbol",
+          "nil",
+          "fixnum",
+          "character",
+          "function",
+          "invalid",
+          "dead"
+        ],
+        "error": "invalid",
+        "strobes": "none"
+      }
+    },
+    {
+      "id": "M2-06",
+      "kind": "decided",
+      "statement": "CDR accepts a live cons, an interned symbol and NIL, and refuses fixnums, characters, functions, invalid words and dead pointers. Refusing a function is a decision: FUNCTION shares tag 10 with SYMBOL, but M2 has no function table to read, so a function operand has no record to return.",
+      "source": "lisp15-fpga-language-specification.md 4.1 - CDR of an integer signals an invalid-operand error",
+      "revisit_at": "M5",
+      "value": {
+        "accepts": [
+          "cons",
+          "symbol",
+          "nil"
+        ],
+        "refuses": [
+          "fixnum",
+          "character",
+          "function",
+          "invalid",
+          "dead"
+        ],
+        "error": "invalid",
+        "strobes": "none"
+      }
+    },
+    {
+      "id": "M2-07",
+      "kind": "derived",
+      "statement": "Refusal is decided by liveness, not by the encoding test: a cons operand must also satisfy row < hp, and a symbol operand must be one of the interned records. CHECK answers the encoding question alone, and M2 does not merge the two.",
+      "source": "src/lisp15/objects.py (check vs is_live), docs/m1/M1-EXIT.md",
+      "value": {
+        "cons_rule": "row < hp",
+        "symbol_rule": "index < interned",
+        "merged_with_check": false
+      }
+    },
+    {
+      "id": "M2-08",
+      "kind": "derived",
+      "statement": "NIL is symbol 0, so CDR of NIL is CDR of a symbol and needs no special case: it returns record 0's plist, which the M1 boot image fixes at row 3. This closes the item M1-EXIT carried forward.",
+      "source": "src/lisp15/boot.py (record 0), docs/m1/M1-EXIT.md carried item",
+      "value": {
+        "cdr_of_nil": 65539,
+        "nil_index": 0,
+        "special_case": false
+      }
+    },
+    {
+      "id": "M2-09",
+      "kind": "derived",
+      "statement": "CAR and CDR are memory reads, so they take the same three clocks as every other read: address and strobe in EXEC, result captured in DONE one clock after the region answers. They cannot be answered in one edge the way CHECK, ATOM, NULL and EQ are.",
+      "source": "src/lisp15/mem.py (latency 1), docs/arch/m1-command.svg",
+      "value": {
+        "clocks": 3,
+        "capture_register": "q",
+        "latency": 1
+      }
+    },
+    {
+      "id": "M2-10",
+      "kind": "derived",
+      "statement": "M2 needs no new region and no new block RAM: both commands read heap and syms, which M1 already instantiates. The LUT and EBR delta is to be measured, not asserted.",
+      "source": "src/lisp15/m1.py, build/m1_netlist.v",
+      "value": {
+        "new_regions": [],
+        "regions_read": [
+          "heap",
+          "syms"
+        ],
+        "measured_delta": null
+      }
+    },
+    {
+      "id": "M2-11",
+      "kind": "decided",
+      "statement": "QUOTE is not hardware at M2. The test plan's first M2 case is (QUOTE (A B C)), but QUOTE is an FSUBR and FSUBRs arrive with APPLY at M5, so at M2 the harness submits operands that are already quoted and the figure says so. This is the claim most worth arguing with.",
+      "source": "lisp15-fpga-language-specification.md 6 (QUOTE is an FSUBR), lisp15-fpga-test-plan.md 6",
+      "revisit_at": "M5",
+      "value": {
+        "hardware": false,
+        "harness_convention": "operands arrive quoted"
+      }
+    },
+    {
+      "id": "M2-12",
+      "kind": "derived",
+      "statement": "M2 does not change ATOM, EQ, NULL or CHECK. It only adds the fixtures the test plan lists for them: ATOM on a symbol, a cons and NIL; EQ on two identical symbols, two distinct symbols, two identical cons pointers, two equal fixnums, and a fixnum against a symbol; NULL on NIL and on non-NIL.",
+      "source": "lisp15-fpga-test-plan.md 6",
+      "value": {
+        "unchanged": [
+          "ATOM",
+          "EQ",
+          "NULL",
+          "CHECK"
+        ],
+        "eq_is_structural": false,
+        "new_fixtures": [
+          "atom_symbol",
+          "atom_cons",
+          "atom_nil",
+          "eq_same_symbol",
+          "eq_distinct_symbols",
+          "eq_same_cons_pointer",
+          "eq_fixnum_value",
+          "eq_fixnum_vs_symbol",
+          "null_nil",
+          "null_non_nil"
+        ]
+      }
+    },
+    {
+      "id": "M2-13",
+      "kind": "derived",
+      "statement": "Not in M2, and named so the figure can ghost them: EVAL, EVLIS, EVCON (M4), APPLY and the a-list (M5), interning and property insertion (M3), reader and printer (M7), arithmetic (M8), garbage collection (M9).",
+      "source": "lisp15-fpga-test-plan.md 7 to 13",
+      "value": {
+        "not_in_m2": {
+          "eval": "M4",
+          "evlis": "M4",
+          "evcon": "M4",
+          "apply": "M5",
+          "a_list": "M5",
+          "interning": "M3",
+          "property_put": "M3",
+          "reader": "M7",
+          "printer": "M7",
+          "arithmetic": "M8",
+          "gc": "M9"
+        }
+      }
+    }
+  ],
+  "dispatch": {
+    "car": [
+      {
+        "class": "cons",
+        "verdict": "result",
+        "region": "heap",
+        "field": "car",
+        "bits": [
+          17,
+          0
+        ]
+      },
+      {
+        "class": "symbol",
+        "verdict": "refuse",
+        "error": "invalid"
+      },
+      {
+        "class": "nil",
+        "verdict": "refuse",
+        "error": "invalid"
+      },
+      {
+        "class": "fixnum",
+        "verdict": "refuse",
+        "error": "invalid"
+      },
+      {
+        "class": "character",
+        "verdict": "refuse",
+        "error": "invalid"
+      },
+      {
+        "class": "function",
+        "verdict": "refuse",
+        "error": "invalid"
+      },
+      {
+        "class": "invalid",
+        "verdict": "refuse",
+        "error": "invalid"
+      }
+    ],
+    "cdr": [
+      {
+        "class": "cons",
+        "verdict": "result",
+        "region": "heap",
+        "field": "cdr",
+        "bits": [
+          35,
+          18
+        ]
+      },
+      {
+        "class": "symbol",
+        "verdict": "result",
+        "region": "syms",
+        "field": "plist",
+        "bits": [
+          26,
+          9
+        ]
+      },
+      {
+        "class": "nil",
+        "verdict": "result",
+        "region": "syms",
+        "field": "plist",
+        "bits": [
+          26,
+          9
+        ]
+      },
+      {
+        "class": "fixnum",
+        "verdict": "refuse",
+        "error": "invalid"
+      },
+      {
+        "class": "character",
+        "verdict": "refuse",
+        "error": "invalid"
+      },
+      {
+        "class": "function",
+        "verdict": "refuse",
+        "error": "invalid"
+      },
+      {
+        "class": "invalid",
+        "verdict": "refuse",
+        "error": "invalid"
+      }
+    ]
+  },
+  "dead": [
+    {
+      "class": "cons",
+      "rule": "row >= hp",
+      "verdict": "refuse",
+      "error": "invalid"
+    },
+    {
+      "class": "symbol",
+      "rule": "index >= interned",
+      "verdict": "refuse",
+      "error": "invalid"
+    }
+  ]
+}

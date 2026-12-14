@@ -24,6 +24,7 @@ ORDER = [
     "NAME", "REGION", "BOOT", "GOLDEN",
     "FIG-01", "FIG-02", "FIG-03", "FIG-04", "FIG-05", "FIG-06",
     "FIG-07", "FIG-08", "FIG-09", "FIG-10", "FIG-11", "FIG-12",
+    "M2-01", "M2-02", "M2-03",
 ]
 
 

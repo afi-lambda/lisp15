@@ -14,6 +14,8 @@ Documents
 - `docs/m0/M0-R2-data-formats.md`, accepted 2026-12-11: 18-bit objects, 36-bit cons rows, revised M1 fixtures. Supersedes architecture v0.3 sections 3-6 and the M1 fixture table
 - `docs/m1/M1-EXIT.md`, what M1 delivers and what it defers
 - `docs/m1/READING-M1.md`, how to read `m1.py` alongside the figures
+- `docs/m2/M2-SPEC.md`, the M2 claims, with `docs/m2/m2-spec.json` as their
+  machine-readable twin and `tools/m2_spec.py --check` as the validator
 - `docs/TDD.md`, the test-first rule for M2 onward
 - `docs/arch/`, generated figures, their contract, how to regenerate them
 - `docs/review/` review transcripts, notes, acceptance hashes
@@ -29,7 +31,7 @@ Tests
 
     pytest -q
 
-52 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
+55 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
 runs before every other M1 fixture. From M2 the tests are written first; see
 `docs/TDD.md`.
 
