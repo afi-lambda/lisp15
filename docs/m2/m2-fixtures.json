@@ -1,0 +1,854 @@
+{
+  "milestone": "M2",
+  "version": "0.1",
+  "date": "2026-12-14",
+  "note": "Fixture ids minted per docs/TDD.md step 1. Every expectation is checked against docs/m2/m2-spec.json by tools/m2_fixtures.py; nothing here is typed beside the spec. Lists are built with M1's CONS so their rows are live, and each fixture gets a fresh heap. The test plan's A, B and C are not in the boot image and M2 has no interning (that is M3), so every fixture uses symbols the image actually carries: CAR, CDR, CONS.",
+  "fixtures": [
+    {
+      "id": "M2-F01",
+      "claim": "M2-04",
+      "group": "m2",
+      "title": "CAR of a built list returns its first element",
+      "command": "CAR",
+      "class": "live_cons",
+      "operand": {
+        "kind": "built_list",
+        "elements": [
+          "CAR",
+          "CDR",
+          "CONS"
+        ],
+        "take": "head"
+      },
+      "operand_text": "`(CAR '(CAR CDR CONS))`, the list built by CONS",
+      "expect": {
+        "verdict": "result",
+        "region": "heap",
+        "field": "car",
+        "bits": [
+          17,
+          0
+        ],
+        "err": 0,
+        "reads": [
+          "heap"
+        ],
+        "writes": [],
+        "q": "the word that was consed in as A",
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F02",
+      "claim": "M2-04",
+      "group": "m2",
+      "title": "CDR of a built list returns the rest of it",
+      "command": "CDR",
+      "class": "live_cons",
+      "operand": {
+        "kind": "built_list",
+        "elements": [
+          "CAR",
+          "CDR",
+          "CONS"
+        ],
+        "take": "head"
+      },
+      "operand_text": "`(CDR '(CAR CDR CONS))`",
+      "expect": {
+        "verdict": "result",
+        "region": "heap",
+        "field": "cdr",
+        "bits": [
+          35,
+          18
+        ],
+        "err": 0,
+        "reads": [
+          "heap"
+        ],
+        "writes": [],
+        "q": "the pointer to the pair (B C)",
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F03",
+      "claim": "M2-08",
+      "group": "m2",
+      "title": "CDR of the last pair returns NIL, not NIL's property list",
+      "command": "CDR",
+      "class": "live_cons",
+      "operand": {
+        "kind": "built_list",
+        "elements": [
+          "CAR",
+          "CDR",
+          "CONS"
+        ],
+        "take": "last"
+      },
+      "operand_text": "`(CDR (CDR (CDR '(CAR CDR CONS))))`",
+      "expect": {
+        "verdict": "result",
+        "region": "heap",
+        "field": "cdr",
+        "bits": [
+          35,
+          18
+        ],
+        "err": 0,
+        "reads": [
+          "heap"
+        ],
+        "writes": [],
+        "q": "NIL, because the last pair's cdr field is NIL",
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F04",
+      "claim": "M2-08",
+      "group": "m2",
+      "title": "CDR of NIL returns record 0's property list",
+      "command": "CDR",
+      "class": "nil",
+      "operand": {
+        "kind": "nil"
+      },
+      "operand_text": "`(CDR NIL)`",
+      "expect": {
+        "verdict": "result",
+        "region": "syms",
+        "field": "plist",
+        "bits": [
+          26,
+          9
+        ],
+        "err": 0,
+        "reads": [
+          "syms"
+        ],
+        "writes": [],
+        "q": "0x10003, the boot image's plist for record 0",
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F05",
+      "claim": "M2-04",
+      "group": "m2",
+      "title": "CDR of an interned symbol returns its property list",
+      "command": "CDR",
+      "class": "live_symbol",
+      "operand": {
+        "kind": "symbol",
+        "name": "CONS"
+      },
+      "operand_text": "`(CDR 'CONS)`",
+      "expect": {
+        "verdict": "result",
+        "region": "syms",
+        "field": "plist",
+        "bits": [
+          26,
+          9
+        ],
+        "err": 0,
+        "reads": [
+          "syms"
+        ],
+        "writes": [],
+        "q": "the plist pointer in record C",
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F06",
+      "claim": "M2-05",
+      "group": "m2",
+      "title": "CAR of a symbol is refused",
+      "command": "CAR",
+      "class": "live_symbol",
+      "operand": {
+        "kind": "symbol",
+        "name": "CAR"
+      },
+      "operand_text": "`(CAR 'CAR)`",
+      "expect": {
+        "verdict": "refuse",
+        "region": null,
+        "field": null,
+        "bits": null,
+        "err": 4,
+        "reads": [],
+        "writes": [],
+        "q": "preserved",
+        "obj": "preserved",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F07",
+      "claim": "M2-05",
+      "group": "m2",
+      "title": "CAR of NIL is refused: NIL is a symbol, and CAR of an atom is an error",
+      "command": "CAR",
+      "class": "nil",
+      "operand": {
+        "kind": "nil"
+      },
+      "operand_text": "`(CAR NIL)`",
+      "expect": {
+        "verdict": "refuse",
+        "region": null,
+        "field": null,
+        "bits": null,
+        "err": 4,
+        "reads": [],
+        "writes": [],
+        "q": "preserved",
+        "obj": "preserved",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F08",
+      "claim": "M2-05",
+      "group": "m2",
+      "title": "CAR of a fixnum is refused",
+      "command": "CAR",
+      "class": "fixnum",
+      "operand": {
+        "kind": "fixnum",
+        "value": 42
+      },
+      "operand_text": "`(CAR 42)`",
+      "expect": {
+        "verdict": "refuse",
+        "region": null,
+        "field": null,
+        "bits": null,
+        "err": 4,
+        "reads": [],
+        "writes": [],
+        "q": "preserved",
+        "obj": "preserved",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F09",
+      "claim": "M2-06",
+      "group": "m2",
+      "title": "CDR of a fixnum is refused, which is the test plan's only stated refusal for CDR",
+      "command": "CDR",
+      "class": "fixnum",
+      "operand": {
+        "kind": "fixnum",
+        "value": 42
+      },
+      "operand_text": "`(CDR 42)`",
+      "expect": {
+        "verdict": "refuse",
+        "region": null,
+        "field": null,
+        "bits": null,
+        "err": 4,
+        "reads": [],
+        "writes": [],
+        "q": "preserved",
+        "obj": "preserved",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F10",
+      "claim": "M2-05",
+      "group": "m2",
+      "title": "CAR of a character is refused",
+      "command": "CAR",
+      "class": "character",
+      "operand": {
+        "kind": "character",
+        "code": 65
+      },
+      "operand_text": "CAR of character 65",
+      "expect": {
+        "verdict": "refuse",
+        "region": null,
+        "field": null,
+        "bits": null,
+        "err": 4,
+        "reads": [],
+        "writes": [],
+        "q": "preserved",
+        "obj": "preserved",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F11",
+      "claim": "M2-06",
+      "group": "m2",
+      "title": "CDR of a character is refused",
+      "command": "CDR",
+      "class": "character",
+      "operand": {
+        "kind": "character",
+        "code": 65
+      },
+      "operand_text": "CDR of character 65",
+      "expect": {
+        "verdict": "refuse",
+        "region": null,
+        "field": null,
+        "bits": null,
+        "err": 4,
+        "reads": [],
+        "writes": [],
+        "q": "preserved",
+        "obj": "preserved",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F12",
+      "claim": "M2-05",
+      "group": "m2",
+      "title": "CAR of a function word is refused, and bit 15 is what makes it a function",
+      "command": "CAR",
+      "class": "function",
+      "operand": {
+        "kind": "function",
+        "index": 3
+      },
+      "operand_text": "CAR of function 3",
+      "expect": {
+        "verdict": "refuse",
+        "region": null,
+        "field": null,
+        "bits": null,
+        "err": 4,
+        "reads": [],
+        "writes": [],
+        "q": "preserved",
+        "obj": "preserved",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F13",
+      "claim": "M2-06",
+      "group": "m2",
+      "title": "CDR of a function word is refused, inherited from is_live rather than chosen",
+      "command": "CDR",
+      "class": "function",
+      "operand": {
+        "kind": "function",
+        "index": 3
+      },
+      "operand_text": "CDR of function 3",
+      "expect": {
+        "verdict": "refuse",
+        "region": null,
+        "field": null,
+        "bits": null,
+        "err": 4,
+        "reads": [],
+        "writes": [],
+        "q": "preserved",
+        "obj": "preserved",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F14",
+      "claim": "M2-06",
+      "group": "m2",
+      "title": "CAR of a well-formed cons at the heap top is refused: liveness, not encoding",
+      "command": "CAR",
+      "class": "dead_cons",
+      "operand": {
+        "kind": "dead_cons"
+      },
+      "operand_text": "CAR of the row at hp",
+      "expect": {
+        "verdict": "refuse",
+        "region": null,
+        "field": null,
+        "bits": null,
+        "err": 4,
+        "reads": [],
+        "writes": [],
+        "q": "preserved",
+        "obj": "preserved",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F15",
+      "claim": "M2-06",
+      "group": "m2",
+      "title": "CDR of a well-formed cons at the heap top is refused",
+      "command": "CDR",
+      "class": "dead_cons",
+      "operand": {
+        "kind": "dead_cons"
+      },
+      "operand_text": "CDR of the row at hp",
+      "expect": {
+        "verdict": "refuse",
+        "region": null,
+        "field": null,
+        "bits": null,
+        "err": 4,
+        "reads": [],
+        "writes": [],
+        "q": "preserved",
+        "obj": "preserved",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F16",
+      "claim": "M2-05",
+      "group": "m2",
+      "title": "CAR of a word the encoding test rejects is refused",
+      "command": "CAR",
+      "class": "invalid",
+      "operand": {
+        "kind": "invalid",
+        "word": "0x1F0CF"
+      },
+      "operand_text": "`(CAR 0x1F0CF)`",
+      "expect": {
+        "verdict": "refuse",
+        "region": null,
+        "field": null,
+        "bits": null,
+        "err": 4,
+        "reads": [],
+        "writes": [],
+        "q": "preserved",
+        "obj": "preserved",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F17",
+      "claim": "M2-06",
+      "group": "m2",
+      "title": "CDR of a symbol index at the interned count is refused: the slot exists, the symbol does not",
+      "command": "CDR",
+      "class": "dead_symbol",
+      "operand": {
+        "kind": "dead_symbol",
+        "index": 26
+      },
+      "operand_text": "CDR of symbol 26",
+      "expect": {
+        "verdict": "refuse",
+        "region": null,
+        "field": null,
+        "bits": null,
+        "err": 4,
+        "reads": [],
+        "writes": [],
+        "q": "preserved",
+        "obj": "preserved",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F18",
+      "claim": "M2-12",
+      "group": "m2",
+      "title": "A refusal preserves q, so a host cannot read a stale result as a new one",
+      "command": "CDR",
+      "class": "fixnum",
+      "operand": {
+        "kind": "fixnum",
+        "value": 7
+      },
+      "operand_text": "a successful CAR, then `(CDR 7)`",
+      "precondition": "q holds the previous CAR's result",
+      "expect": {
+        "verdict": "refuse",
+        "region": null,
+        "field": null,
+        "bits": null,
+        "err": 4,
+        "reads": [],
+        "writes": [],
+        "q": "preserved",
+        "obj": "preserved",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F19",
+      "claim": "M2-12",
+      "group": "m2",
+      "title": "A refusal writes nothing and moves neither pointer",
+      "command": "CAR",
+      "class": "dead_cons",
+      "operand": {
+        "kind": "dead_cons"
+      },
+      "operand_text": "CAR of the row at hp",
+      "expect": {
+        "verdict": "refuse",
+        "region": null,
+        "field": null,
+        "bits": null,
+        "err": 4,
+        "reads": [],
+        "writes": [],
+        "q": "preserved",
+        "obj": "preserved",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F20",
+      "claim": "M2-14",
+      "group": "m2",
+      "unused_code": 18,
+      "title": "An unused code in the widened port is refused rather than undefined",
+      "command": "CODE_18",
+      "class": "n/a",
+      "operand": {
+        "kind": "nil"
+      },
+      "operand_text": "command code 18 with a valid operand",
+      "expect": {
+        "verdict": "refuse",
+        "region": null,
+        "field": null,
+        "bits": null,
+        "err": 4,
+        "reads": [],
+        "writes": [],
+        "q": "preserved",
+        "obj": "preserved",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F21",
+      "claim": "M2-13",
+      "group": "m2",
+      "title": "CAR does not validate what it returns: a malformed word in a live row comes back as it is",
+      "command": "CAR",
+      "class": "live_cons",
+      "operand": {
+        "kind": "made_row",
+        "car": "0x1F0CF",
+        "cdr": "0x20000"
+      },
+      "operand_text": "CAR of a live row whose car is 0x1F0CF",
+      "expect": {
+        "verdict": "result",
+        "region": "heap",
+        "field": "car",
+        "bits": [
+          17,
+          0
+        ],
+        "err": 0,
+        "reads": [
+          "heap"
+        ],
+        "writes": [],
+        "q": "0x1F0CF, unchanged and unvalidated",
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F22",
+      "claim": "M2-18",
+      "group": "m1",
+      "title": "ATOM of a symbol",
+      "command": "ATOM",
+      "class": "live_symbol",
+      "operand": {
+        "kind": "symbol",
+        "name": "CAR"
+      },
+      "operand_text": "`(ATOM 'CAR)`",
+      "expect": {
+        "verdict": "result",
+        "err": 0,
+        "reads": [],
+        "writes": [],
+        "q": "T",
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F23",
+      "claim": "M2-18",
+      "group": "m1",
+      "title": "ATOM of a cons",
+      "command": "ATOM",
+      "class": "live_cons",
+      "operand": {
+        "kind": "built_list",
+        "elements": [
+          "CAR",
+          "CDR"
+        ],
+        "take": "head"
+      },
+      "operand_text": "`(ATOM '(CAR CDR))`",
+      "expect": {
+        "verdict": "result",
+        "err": 0,
+        "reads": [],
+        "writes": [],
+        "q": "NIL",
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F24",
+      "claim": "M2-18",
+      "group": "m1",
+      "title": "ATOM of NIL, which is an atom because NIL is a symbol",
+      "command": "ATOM",
+      "class": "nil",
+      "operand": {
+        "kind": "nil"
+      },
+      "operand_text": "`(ATOM NIL)`",
+      "expect": {
+        "verdict": "result",
+        "err": 0,
+        "reads": [],
+        "writes": [],
+        "q": "T",
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F25",
+      "claim": "M2-18",
+      "group": "m1",
+      "title": "EQ on two occurrences of the same symbol",
+      "command": "EQ",
+      "class": "live_symbol",
+      "operand": {
+        "kind": "symbol",
+        "name": "CAR"
+      },
+      "operand_b": {
+        "kind": "symbol",
+        "name": "CAR"
+      },
+      "operand_text": "`(EQ 'CAR 'CAR)`",
+      "expect": {
+        "verdict": "result",
+        "err": 0,
+        "reads": [],
+        "writes": [],
+        "q": "T",
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F26",
+      "claim": "M2-18",
+      "group": "m1",
+      "title": "EQ on two distinct symbols",
+      "command": "EQ",
+      "class": "live_symbol",
+      "operand": {
+        "kind": "symbol",
+        "name": "CAR"
+      },
+      "operand_b": {
+        "kind": "symbol",
+        "name": "CDR"
+      },
+      "operand_text": "`(EQ 'CAR 'CDR)`",
+      "expect": {
+        "verdict": "result",
+        "err": 0,
+        "reads": [],
+        "writes": [],
+        "q": "NIL",
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F27",
+      "claim": "M2-18",
+      "group": "m1",
+      "title": "EQ on two identical cons pointers",
+      "command": "EQ",
+      "class": "live_cons",
+      "operand": {
+        "kind": "built_list",
+        "elements": [
+          "CAR"
+        ],
+        "take": "head"
+      },
+      "operand_b": {
+        "kind": "built_list",
+        "elements": [
+          "CAR"
+        ],
+        "take": "head"
+      },
+      "operand_text": "`(EQ x x)` for one cons",
+      "expect": {
+        "verdict": "result",
+        "err": 0,
+        "reads": [],
+        "writes": [],
+        "q": "T, because a cons is equal only to itself",
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F28",
+      "claim": "M2-18",
+      "group": "m1",
+      "title": "EQ on two occurrences of the same integer literal",
+      "command": "EQ",
+      "class": "fixnum",
+      "operand": {
+        "kind": "fixnum",
+        "value": 42
+      },
+      "operand_b": {
+        "kind": "fixnum",
+        "value": 42
+      },
+      "operand_text": "`(EQ 42 42)`",
+      "expect": {
+        "verdict": "result",
+        "err": 0,
+        "reads": [],
+        "writes": [],
+        "q": "T, the immediate-value comparison of decision 4.2",
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F29",
+      "claim": "M2-18",
+      "group": "m1",
+      "title": "EQ between an integer and a symbol",
+      "command": "EQ",
+      "class": "fixnum",
+      "operand": {
+        "kind": "fixnum",
+        "value": 42
+      },
+      "operand_b": {
+        "kind": "symbol",
+        "name": "CAR"
+      },
+      "operand_text": "`(EQ 42 'CAR)`",
+      "expect": {
+        "verdict": "result",
+        "err": 0,
+        "reads": [],
+        "writes": [],
+        "q": "NIL, because unlike kinds are never EQ",
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F30",
+      "claim": "M2-18",
+      "group": "m1",
+      "title": "NULL of NIL",
+      "command": "NULL",
+      "class": "nil",
+      "operand": {
+        "kind": "nil"
+      },
+      "operand_text": "`(NULL NIL)`",
+      "expect": {
+        "verdict": "result",
+        "err": 0,
+        "reads": [],
+        "writes": [],
+        "q": "T",
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F31",
+      "claim": "M2-18",
+      "group": "m1",
+      "title": "NULL of a non-NIL atom",
+      "command": "NULL",
+      "class": "live_symbol",
+      "operand": {
+        "kind": "symbol",
+        "name": "CAR"
+      },
+      "operand_text": "`(NULL 'CAR)`",
+      "expect": {
+        "verdict": "result",
+        "err": 0,
+        "reads": [],
+        "writes": [],
+        "q": "NIL",
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    }
+  ]
+}
