@@ -5,7 +5,7 @@ it, which prevents drift, but derivation proves nothing about completeness: a
 figure generated from the code cannot tell you a behaviour is missing from the
 drawing, only that the drawing matches the code.
 
-The set is a sequence of four, not an inventory of six. Each owns one coordinate
+The set is a sequence of five, not an inventory of six. Each owns one coordinate
 system or one moment, and the reader walks them in order:
 
 - **floorplan** — one scale for every region: rows vertical, bits horizontal,
@@ -14,6 +14,9 @@ system or one moment, and the reader walks them in order:
 - **wordplane** — the whole domain of 2^18 object words, coloured by verdict.
   CHECK and DEREF are regions of a plane, not a list of cases, and the one word
   that changes when the heap top moves is visible;
+- **boot image** — the 207 rows decoded: 26 owned blocks under one bump
+  pointer, the 26 links that travel, and one symbol expanded from its name entry
+  through its record and its PLIST to the shared name list;
 - **legality** — the appendix to the plane: sixteen witness words in rows you
   can quote;
 - **traces** — a successful and a refused command on the same clock ruler,
@@ -37,7 +40,7 @@ and the port list, which is now a row of the floor plan rather than a box.
 | O8 | the three clocks: latch, execute, capture | traces | `test_heap_05_first`, `tools/gate_sim.sh` |
 | O9 | every opcode and its architectural effect | command table (text) | one fixture per command, listed by the checker |
 | O10 | which error wins, and that a failure changes nothing | traces, command table | `test_cons_rejects_invalid_operands`, `test_cons_issues_no_read_strobe`, `test_heap_04_exhaustion`, `test_stk_02_overflow` |
-| O11 | boot image composition and size | `M1-EXIT.md`, floorplan occupancy | `test_boot_counts`, `test_boot_matches_golden` |
+| O11 | boot image composition and size, and how a symbol reaches its name | boot image panel, `M1-EXIT.md`, floorplan occupancy | `test_boot_counts`, `test_boot_matches_golden`, `figures_model.boot_rows`, `test_figures.py::test_boot_image_claims` |
 | O12 | which words are objects, and which of those may be dereferenced | wordplane (whole domain), legality (witnesses) | `test_obj_01_check_and_deref_are_different`, `figures_model.plane_claims`, `test_figures.py::test_plane_rule_is_the_rtl_rule` |
 
 ## Deliberately not drawn

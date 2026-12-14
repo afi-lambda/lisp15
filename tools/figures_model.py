@@ -194,3 +194,126 @@ def witnesses():
     assert 0x100CF in [w for w, _, _, _ in out]
     assert O.is_live(0x100CF, 208)          # same word, one row higher
     return out
+
+
+# --------------------------------------------------------------- boot image
+
+def obj_kind(word):
+    """What a word is, for the boot figure: character, symbol, cons or NIL."""
+    if word == O.NIL:
+        return "nil"
+    tag = O.tag(word)
+    if tag == O.TAG_FIXNUM:
+        return "character" if 32 <= (word & 0xFFFF) < 127 else "fixnum"
+    if tag == O.TAG_CONS:
+        return "cons"
+    if tag == O.TAG_SYMBOL:
+        return "function" if O.is_function(word) else "symbol"
+    return "character" if O.subtag(word) == 0b00 else "other"
+
+
+def describe(word):
+    """A short human decoding, used as the chip label in the boot figure."""
+    kind = obj_kind(word)
+    if kind == "nil":
+        return "NIL"
+    if kind == "character":
+        code = word & 0xFFFF
+        return f"'{chr(code)}'"
+    if kind == "fixnum":
+        value = O.as_int(word)
+        opcode = {code: name for name, code in boot.OPCODES.items()}.get(value)
+        return f"op {opcode}" if opcode else str(value)
+    if kind == "cons":
+        return f"row {O.payload(word)}"
+    if kind == "symbol":
+        name = _boot_symbols().get(O.payload(word), "?")
+        return f"{name}"
+    if kind == "function":
+        return f"fn {O.payload(word)}"
+    return f"0x{word:05X}"
+
+
+def _boot_symbols():
+    if not hasattr(_boot_symbols, "cache"):
+        _boot_symbols.cache = {i: n for i, n in enumerate(boot.build_boot().symbols)}
+    return _boot_symbols.cache
+
+
+def boot_rows():
+    """The image as 207 rows, 26 owning blocks, and the links between them.
+
+    Row i belongs to exactly one symbol: its name list, then its property
+    cells, in table order, because the image is laid down by one bump pointer.
+    The only links that are not "next row" are the 26 car pointers from a
+    symbol's PLIST cell back to its name list.
+    """
+    img = boot.build_boot()
+    owners, start = [], 0
+    for i, name in enumerate(img.symbols):
+        props = len(boot.SYMBOLS[i][1])
+        length = len(name) + 2 + 2 * (1 if props else 0)
+        owners.append({"index": i, "name": name, "start": start, "length": length,
+                       "props": props})
+        start += length
+    assert start == img.hp == 207, (start, img.hp)
+    assert len(owners) == 26
+
+    rows = []
+    for index, word in enumerate(img.heap):
+        car, cdr = O.cell_car(word), O.cell_cdr(word)
+        rows.append({"row": index, "word": word, "car": car, "cdr": cdr,
+                     "car_kind": obj_kind(car), "cdr_kind": obj_kind(cdr),
+                     "owner": next(o["index"] for o in owners
+                                   if o["start"] <= index < o["start"] + o["length"])})
+
+    arcs, counts = [], {}
+    for r in rows:
+        counts[r["car_kind"]] = counts.get(r["car_kind"], 0) + 1
+        if r["cdr_kind"] == "cons":
+            assert O.payload(r["cdr"]) == r["row"] + 1, r        # bump order
+        if r["car_kind"] == "cons":
+            target = O.payload(r["car"])
+            assert target < img.hp, r
+            owner = next(o for o in owners if o["index"] == r["owner"])
+            assert target == owner["start"], (r, owner)          # back to its name list
+            arcs.append({"src": r["row"], "dst": target})
+
+    # 119 name characters, 45 indicator or value symbols, 26 name-list pointers,
+    # 16 opcode integers and the one empty row that PNAME's record points at
+    assert counts == {"character": 119, "symbol": 45, "cons": 26, "nil": 1,
+                      "fixnum": 16}, counts
+    assert len(arcs) == 26
+    assert sum(o["props"] for o in owners) == 18
+    assert [o["start"] for o in owners] == sorted(o["start"] for o in owners)
+    return {"hp": img.hp, "rows": rows, "owners": owners, "arcs": arcs,
+            "car_kinds": counts, "image": img}
+
+
+def cutaway(name="CAR"):
+    """One symbol end to end: its name entry, its record, and its heap cells."""
+    data = boot_rows()
+    img = data["image"]
+    owner = next(o for o in data["owners"] if o["name"] == name)
+    entry = img.names[owner["index"]]
+    record = img.records[owner["index"]]
+    chars = "".join(chr((entry >> (8 * n)) & 0x7F)
+                    for n in range((entry >> 128) & 0x1F))
+    cells = []
+    for row in range(owner["start"], owner["start"] + owner["length"]):
+        r = data["rows"][row]
+        cells.append(r)
+    # the plist chain: start at the PLIST object in the record and follow cdr
+    chain, at = [], O.payload(record >> 9)
+    while True:
+        chain.append(data["rows"][at])
+        cdr = data["rows"][at]["cdr"]
+        if obj_kind(cdr) != "cons":
+            break
+        at = O.payload(cdr)
+    assert chars == name, (chars, name)
+    assert (record & 0x1FF) == owner["index"]
+    assert chain and chain[0]["row"] == owner["start"] + owner["length"] - (
+        2 + 2 * owner["props"]), chain[0]["row"]
+    return {"owner": owner, "entry": entry, "record": record, "chars": chars,
+            "cells": cells, "chain": chain, "data": data}

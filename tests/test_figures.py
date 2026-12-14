@@ -169,3 +169,55 @@ def test_labels_that_used_to_drift():
     for state in ("IDLE", "EXEC", "DONE"):
         assert state in traces
     assert "decide" not in traces.replace("decides", "")
+
+
+# ------------------------------------------------------- the boot image panel
+
+def test_boot_image_claims():
+    """FIG-07 - the image is 26 owned blocks laid down by one bump pointer
+    Claims: blocks tile 0..206, every cdr is the next row, all 26 travelling links point at a name list, and CAR decodes end to end
+    """
+    data = F.boot_rows()
+    assert data["hp"] == 207
+    owners = data["owners"]
+    assert len(owners) == 26
+    at = 0
+    for o in owners:                      # contiguous, in table order, no gaps
+        assert o["start"] == at, o
+        at += o["length"]
+    assert at == data["hp"]
+    # every cdr in the image is the next row: one bump pointer, no patch-ups
+    for r in data["rows"]:
+        if r["cdr_kind"] == "cons":
+            assert O.payload(r["cdr"]) == r["row"] + 1
+    # the only travelling links are the 26 car pointers to a name-list head
+    assert len(data["arcs"]) == 26
+    for arc in data["arcs"]:
+        owner = next(o for o in owners if o["start"] == arc["dst"])
+        assert owner["start"] < arc["src"] < owner["start"] + owner["length"]
+    assert data["car_kinds"] == {"character": 119, "symbol": 45, "cons": 26,
+                                 "fixnum": 16, "nil": 1}
+    assert sum(data["car_kinds"].values()) == 207
+
+    car = F.cutaway("CAR")
+    assert car["chars"] == "CAR"
+    assert car["record"] & 0x1FF == car["owner"]["index"] == 8
+    assert [r["row"] for r in car["chain"]] == [55, 56, 57, 58]
+    assert [F.describe(r["car"]) for r in car["chain"]] == ["PNAME", "row 52",
+                                                            "SUBR", "op CAR"]
+    assert [F.describe(r["cdr"]) for r in car["chain"]] == ["row 56", "row 57",
+                                                            "row 58", "NIL"]
+
+
+def test_bootimage_prints_derived_numbers():
+    """FIG-08 - the panel states the numbers it derives
+    Claims: the 207-row total, the five cell counts, the 26 blocks and CAR's rows are on the page
+    """
+    text = svg("m1-bootimage.svg")
+    data = F.boot_rows()
+    for kind, n in data["car_kinds"].items():
+        assert f"{n} x" in text, kind
+    assert "207 rows in all" in text
+    assert "row 52" in text and "row 58" in text
+    assert "26 blocks" in text
+    assert "expanded below" in text

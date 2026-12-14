@@ -23,6 +23,7 @@ ORDER = [
     "OBJ-01", "OBJ-02", "OBJ-03", "OBJ-04", "OBJ-05",
     "NAME", "REGION", "BOOT", "GOLDEN",
     "FIG-01", "FIG-02", "FIG-03", "FIG-04", "FIG-05", "FIG-06",
+    "FIG-07", "FIG-08",
 ]
 
 

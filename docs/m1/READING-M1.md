@@ -57,6 +57,8 @@ scale, with the boot image's occupancy and the block RAMs the netlist maps.
 `m1-wordplane.svg` is sections 1 and 2 read as one picture: every object word
 coloured by whether CHECK accepts it and whether DEREF would follow it, which is
 why the two are separate predicates and why `hp` appears in one of them.
+`m1-bootimage.svg` is the boot builder: what a symbol's record points at, why
+the name is not in the record, and why every cdr is the next row.
 `m1-traces.svg` is sections 3, 4 and 7: one CONS per lane, the guards, and what
 each of the three edges leaves behind. `m1-legality.svg` quotes the plane as
 sixteen rows. There is no state graph and no command table in a picture: the

@@ -71,8 +71,8 @@ KNOWN_GAPS = {
     10: "region reserved for M7; same as READ_RBUF",
 }
 
-FIGURES = ("m1-floorplan.svg", "m1-wordplane.svg", "m1-legality.svg",
-           "m1-traces.svg")
+FIGURES = ("m1-floorplan.svg", "m1-wordplane.svg", "m1-bootimage.svg",
+           "m1-legality.svg", "m1-traces.svg")
 
 
 def commands():
