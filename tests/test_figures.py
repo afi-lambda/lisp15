@@ -281,12 +281,17 @@ def test_command_sweep_claims():
 
 def test_atlas_prints_the_sweep():
     """FIG-12 - every cell is on the page, and the counts are the measured ones
-    Claims: all sixteen names appear, the derived band counts appear, and no cell claims a region the sweep did not observe
+    Claims: all sixteen names appear, the derived band counts appear, no cell claims a region the sweep did not observe, and the two M2 commands are absent because this is the M1 figure
     """
     text = svg("m1-commands.svg")
     sweep = F.command_sweep()
     for _code, name in F.commands():
         assert name in text, name
+    # M2's codes exist in the module, so the atlas must be pinned to M1's own list:
+    # a fourth row appearing here would be a figure claiming a milestone that is not built
+    assert len(F.commands()) == 16
+    for m2_only in ("CAR =", "CDR =", ">CAR<", ">CDR<"):
+        assert m2_only not in text, m2_only
     n_read = sum(1 for r in sweep.values() if r["reads"])
     n_write = sum(1 for r in sweep.values() if r["writes"])
     assert f"{n_read} read" in text

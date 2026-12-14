@@ -48,7 +48,9 @@ Synthesis
     mkdir -p build
     PYTHONPATH=src .venv/bin/python tools/synth_m1.py
 
-Current M1: 546 LUT4, 268 FF, 14 EB, 1004 cells. Heap 8 and stack 3 match the
+Current M1: 546 LUT4, 268 FF, 14 EB, 1004 cells. M2 adds CAR and CDR on a five-bit
+port: 589 LUT4, 269 FF, the same 14 EB, 1055 cells — 43 LUTs and one register for two
+decode cases and one field select per command. Heap 8 and stack 3 match the
 M0-R2 table; the name store maps to 2 rather than 4 because yosys strips the
 columns no command ever writes, and the microcode and buffers are LUTRAM. That
 projection is what the M10 readback gate exists to check.

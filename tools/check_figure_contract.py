@@ -42,7 +42,8 @@ COMMANDS = {
     15: ("heap, syms", "reads what a points at", "the row or the record", "INVALID"),
 }
 
-ERRORS = {0: "OK", 1: "HEAP_FULL", 2: "STACK_FULL", 3: "STACK_EMPTY", 4: "INVALID"}
+ERRORS = {0: "OK", 1: "HEAP_FULL", 2: "STACK_FULL", 3: "STACK_EMPTY", 4: "INVALID",
+          5: "NO_SUCH_COMMAND"}
 
 # Which fixture is supposed to exercise which command. Declared here so a
 # command with no fixture is visible rather than assumed.
@@ -77,8 +78,7 @@ FIGURES = ("m1-floorplan.svg", "m1-wordplane.svg", "m1-bootimage.svg",
 
 
 def commands():
-    return sorted((v, k) for k, v in vars(m1).items()
-                  if k.startswith("CMD_") and isinstance(v, int))
+    return sorted((code, name) for name, code in m1.M1.COMMANDS)
 
 
 def main():

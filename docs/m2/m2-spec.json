@@ -3,8 +3,8 @@
   "title": "Elementary operations - CAR, CDR, and the operand-driven dispatch",
   "version": "0.2",
   "date": "2026-12-14",
-  "status": "proposed",
-  "status_note": "Nothing in M2 exists. Every claim below is either a fact about M1, which tools/m2_spec.py proves, a commitment M2 makes and which no machine can prove until M2 RTL exists, or a decision with a live alternative. The renderer must not present a commitment as an observation.",
+  "status": "implemented-in-simulation",
+  "status_note": "The two commands exist in src/lisp15/m1.py as class M2, and 42 fixtures run against them in tests/test_m2.py. Nothing has been on the board: there is no bitstream for M2 and no host channel, so every timing number on the M2 panel is a simulation, not a measurement of hardware.",
   "notes": [
     "kind=derived: a fact about M1. tools/m2_spec.py asserts it against src/lisp15/ and fails on drift.",
     "kind=commitment: an M2 requirement that becomes checkable when M2 RTL exists. It carries checked_by, the test that will prove it, and it blocks any 'observed' marking until that test runs.",

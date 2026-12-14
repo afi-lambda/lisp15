@@ -164,3 +164,11 @@ encoding breaks the suite rather than the drawing. When M2 RTL exists, each
 `commitment` becomes a `derived` claim with a real check, and `status` moves from
 `proposed` to `verified` — at which point the panel may stop saying "specified, not
 built" and start saying what it measured.
+
+**Status now.** `status` is `implemented-in-simulation`. The two commands exist as
+`lisp15.m1.M2`, 42 fixtures run against them in `tests/test_m2.py`, and the M1 netlist
+is unchanged at 546 LUT4 / 268 FF / 1004 cells; M2 synthesises to 589 LUT4 / 269 FF /
+14 DP16KD, so the two commands cost 43 LUTs, one register for the widened port, and no
+new block RAM. Nothing has run on a board: there is no M2 bitstream and no host
+channel, so the panel says so, and `status_note` records it. The commitments stay
+commitments for the hardware question — latency and area on the die are still unmeasured.

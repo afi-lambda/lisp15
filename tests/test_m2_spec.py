@@ -59,7 +59,15 @@ def test_m2_spec_kinds_are_declared():
             assert claim.get("checked_by"), claim["id"]
         if claim["kind"] == "decision":
             assert claim.get("revisit_at"), claim["id"]
-    assert spec["status"] == "proposed", "nothing in M2 is built, so the spec is proposed"
+    # the status is a claim, so it is checked against the module: a spec that says
+    # "implemented" while the machine is absent fails here, and one that says "proposed"
+    # after the machine exists is allowed but must then not claim otherwise
+    assert spec["status"] in ("proposed", "implemented-in-simulation", "implemented")
+    if spec["status"] != "proposed":
+        from lisp15 import m1 as _m1
+        assert hasattr(_m1, "M2") and _m1.M2().cmd.shape().width == 5, \
+            "status claims implementation the module does not have"
+        assert spec.get("status_note"), "an implementation status must say what is not done"
 
 
 def test_m2_classifier_is_total_over_the_whole_word_space():
@@ -126,7 +134,10 @@ def test_m2_panel_prints_the_classifier():
         assert cls in text, cls
         assert f"{n:,}" in text, (cls, n)
     assert f"{sum(counts.values()):,}" in text
-    assert "M2 \u2014 specified, not built" in text
+    banner = ("M2 \u2014 built in simulation, not on the board"
+              if spec["status"].startswith("implemented")
+              else "M2 \u2014 specified, not built")
+    assert banner in text
     assert "instance of symbol 0, not a lane" in text
     assert f"err = {m2_spec.err_codes(spec)['invalid']}" in text
 

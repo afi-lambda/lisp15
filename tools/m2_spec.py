@@ -170,19 +170,24 @@ def check_derived(spec):
 
     img = boot.build_boot()
 
-    # M2-01: sixteen codes, a four-bit port.
-    codes = {k[4:]: v for k, v in vars(M).items()
-             if k.startswith("CMD_") and isinstance(v, int)}
+    # M2-01: sixteen codes, a four-bit port - the machine's own list, so M2's two
+    # extra codes cannot be counted here by accident.
+    codes = dict(M.M1.COMMANDS)
     v = claim(spec, "M2-01")["value"]
     assert len(codes) == v["commands"] == 16, (len(codes), v["commands"])
     assert min(codes.values()) == v["lowest"] == 0
     assert max(codes.values()) == v["highest"] == 15
     assert M.M1(img).cmd.shape().width == v["cmd_width"] == 4
 
-    # M2-02 is a commitment, but the codes it claims must still be the next two.
+    # M2-02 is a commitment, but the codes it claims must still be the next two, and the
+    # class that decodes them must be the only one that does.
     v2 = claim(spec, "M2-02")["value"]
     assert v2["car"] == v["highest"] + 1 and v2["cdr"] == v["highest"] + 2
     assert v2["cdr"] < 2 ** v2["cmd_width_after"] == 32
+    assert dict(M.M2.COMMANDS)["CAR"] == v2["car"]
+    assert dict(M.M2.COMMANDS)["CDR"] == v2["cdr"]
+    assert len(M.M2.COMMANDS) == v2["commands_after"] if "commands_after" in v2 else True
+    assert M.M2(img).cmd.shape().width == v2["cmd_width_after"]
 
     # M2-03: the layouts are the module's own.
     car, cdr = O.cons(1), O.cons(7)
@@ -337,7 +342,20 @@ def check_claims(spec):
         assert c["id"] in prose, f"{c['id']} is missing from M2-SPEC.md"
     for cid in _ids_in(prose, "M2-"):
         assert cid in ids, f"M2-SPEC.md mentions {cid}, which the JSON does not carry"
-    assert spec["status"] == "proposed", "the spec is proposed until M2 RTL exists"
+    # The status is a claim about the world, so it is checked against the module rather
+    # than trusted: a spec may not say "implemented" while the machine is not there.
+    from lisp15 import boot as _boot
+    from lisp15 import m1 as _M
+
+    assert spec["status"] in ("proposed", "implemented-in-simulation", "implemented")
+    _v2 = claim(spec, "M2-02")["value"]
+    _img = _boot.build_boot()
+    present = (hasattr(_M, "M2")
+               and dict(_M.M2.COMMANDS).get("CAR") == _v2["car"]
+               and _M.M2(_img).cmd.shape().width == _v2["cmd_width_after"])
+    if spec["status"] != "proposed":
+        assert present, "the spec claims implementation the module does not have"
+        assert spec.get("status_note"), "an implementation status must say what is not done"
     return True
 
 

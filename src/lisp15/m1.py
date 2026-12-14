@@ -21,7 +21,7 @@ requires: CHECK answers the first and never touches memory; DEREF answers the
 second and refuses a canonical pointer to an unallocated row.
 """
 
-from amaranth import Cat, Elaboratable, Module, Mux, Signal
+from amaranth import Cat, Const, Elaboratable, Module, Mux, Signal
 
 from . import boot, objects as O
 from .mem import Region
@@ -43,20 +43,53 @@ CMD_NULL = 13
 CMD_EQ = 14
 CMD_DEREF = 15
 
+# M2 adds two commands and widens the port. The codes are defined here so that the
+# M1 machine and the atlas can name them, but only M2 decodes them: at M1 `car` and
+# `cdr` below are constant zero, so the sixteen-command netlist is unchanged.
+CMD_CAR = 16
+CMD_CDR = 17
+
 ERR_OK = 0
 ERR_HEAP_FULL = 1
 ERR_STACK_FULL = 2
 ERR_STACK_EMPTY = 3
 ERR_INVALID = 4
+# M1 had sixteen codes on a four-bit port, so it had no unused codes and nothing to
+# report. M2 has fourteen, and M2-14 decides they get their own error: with one code a
+# host cannot tell a bad opcode from a bad operand.
+ERR_NO_SUCH_COMMAND = 5
+
+# The command set as data, so a figure or a spec check counts codes from the machine
+# rather than from whatever names happen to be in this module's namespace.
+M1_COMMANDS = (
+    ("NOP", CMD_NOP), ("CONS", CMD_CONS), ("READ_HEAP", CMD_READ_HEAP),
+    ("READ_SYM", CMD_READ_SYM), ("READ_NAME", CMD_READ_NAME), ("PUSH", CMD_PUSH),
+    ("POP", CMD_POP), ("READ_STACK", CMD_READ_STACK), ("READ_UCODE", CMD_READ_UCODE),
+    ("READ_RBUF", CMD_READ_RBUF), ("READ_PBUF", CMD_READ_PBUF), ("CHECK", CMD_CHECK),
+    ("ATOM", CMD_ATOM), ("NULL", CMD_NULL), ("EQ", CMD_EQ), ("DEREF", CMD_DEREF),
+)
+M2_COMMANDS = M1_COMMANDS + (("CAR", CMD_CAR), ("CDR", CMD_CDR))
 
 TAG_SHIFT = 16
 
 
 class M1(Elaboratable):
+    """The M1 machine: sixteen commands, a four-bit command port.
+
+    M2 is the same datapath with two more commands decoded and one more bit of port,
+    so it is a subclass rather than a copy: `WIDE` decides at elaboration time whether
+    the CAR and CDR predicates exist and whether an unused code can be decoded at all.
+    Anything that must not change between the two milestones - liveness, the error
+    priority, the three clocks, the capture edge - lives in the shared code below.
+    """
+
+    WIDE = False
+    COMMANDS = M1_COMMANDS
+
     def __init__(self, image=None):
         self.image = image or boot.build_boot()
         self.start = Signal()
-        self.cmd = Signal(4)
+        self.cmd = Signal(5 if self.WIDE else 4)
         self.a = Signal(18)
         self.b = Signal(18)
         self.din = Signal(90)
@@ -91,7 +124,7 @@ class M1(Elaboratable):
         # -- 0. the latched command -------------------------------------------
         # Everything below decodes these registers, never self.cmd/self.a, so a
         # command cannot change meaning while it is being executed.
-        cmd_r = Signal(4)
+        cmd_r = Signal(5 if self.WIDE else 4)
         a_r = Signal(18)
         b_r = Signal(18)
         din_r = Signal(90)
@@ -162,6 +195,19 @@ class M1(Elaboratable):
         eq         = cmd_r == CMD_EQ
         deref      = cmd_r == CMD_DEREF
 
+        # -- 2b. the two M2 commands, or nothing --------------------------------
+        # At M1 these are constant zero rather than a comparison against a constant
+        # that does not fit the port: a four-bit decoder cannot produce 16 or 17, and
+        # saying so in the netlist would be a coincidence, not a fact.
+        if self.WIDE:
+            car = cmd_r == CMD_CAR
+            cdr = cmd_r == CMD_CDR
+            unknown = cmd_r >= CMD_CAR + 2
+        else:
+            car = Const(0)
+            cdr = Const(0)
+            unknown = Const(0)
+
         # -- 3. who may proceed -------------------------------------------------
         # A command either succeeds whole or writes nothing at all: every effect
         # below is gated by one of these four.
@@ -173,15 +219,24 @@ class M1(Elaboratable):
         push_ok  = push & ~stack_full
         pop_ok   = pop & ~stack_empty
         deref_ok = deref & a_live & (a_is_cons | a_is_sym)
+        if self.WIDE:
+            # CAR reads a pair's car; CDR reads a pair's cdr or a symbol's plist. Both
+            # dispatch on the operand's class, and neither validates what it returns.
+            car_ok = car & a_live & a_is_cons
+            cdr_ok = cdr & a_live & (a_is_cons | a_is_sym)
 
         # -- 4. the error, chosen once, in priority order -----------------------
         # A failed command still reaches DONE and still raises done; it just
         # changes no pointer and captures nothing.
         two_operands = cons | eq
         one_operand  = check | atom | null | deref
-        bad_operand  = (two_operands & ~(a_valid & b_valid)) \
-                     | (one_operand & ~a_valid) \
-                     | (deref & ~deref_ok)
+        bad_operand  = ((two_operands & ~(a_valid & b_valid))
+                        | (one_operand & ~a_valid)
+                        | (deref & ~deref_ok))
+        if self.WIDE:
+            # emitted only at M2: at M1 these terms are constant zero, and the LUTs
+            # Yosys would spend folding them are LUTs the M1 milestone does not pay for
+            bad_operand = bad_operand | (car & ~car_ok) | (cdr & ~cdr_ok)
 
         err_code = Signal(3)
         with m.If(cons & heap_full):
@@ -192,6 +247,9 @@ class M1(Elaboratable):
             m.d.comb += err_code.eq(ERR_STACK_EMPTY)
         with m.Elif(bad_operand):
             m.d.comb += err_code.eq(ERR_INVALID)
+        if self.WIDE:
+            with m.Elif(unknown):
+                m.d.comb += err_code.eq(ERR_NO_SUCH_COMMAND)
         with m.Else():
             m.d.comb += err_code.eq(ERR_OK)
 
@@ -230,6 +288,15 @@ class M1(Elaboratable):
             with m.Case(CMD_EQ):
                 m.d.comb += q_next.eq(Mux(a_valid & b_valid,
                                           Mux(a_r == b_r, O.t(), O.nil()), self.q))
+            if self.WIDE:
+                with m.Case(CMD_CAR):
+                    m.d.comb += q_next.eq(Mux(car_ok, heap.r_data[:18], self.q))
+                with m.Case(CMD_CDR):
+                    # a row is {car, cdr}; a record is {plist 26:9, name index 8:0}, so
+                    # the plist is the middle of the record, not its top half
+                    m.d.comb += q_next.eq(Mux(cdr_ok,
+                                              Mux(a_is_cons, heap.r_data[18:],
+                                                  syms.r_data[9:27]), self.q))
             with m.Default():
                 m.d.comb += q_next.eq(self.q)
 
@@ -267,9 +334,15 @@ class M1(Elaboratable):
                     m.next = "EXEC"
 
             with m.State("EXEC"):
+                heap_read = read_heap | (a_is_cons & deref_ok)
+                syms_read = read_sym | (a_is_sym & deref_ok)
+                if self.WIDE:
+                    # a CAR reads one row; a CDR reads one of the two pointer regions
+                    heap_read = heap_read | car_ok | (a_is_cons & cdr_ok)
+                    syms_read = syms_read | (a_is_sym & cdr_ok)
                 m.d.comb += [
-                    heap.r_en.eq(read_heap | (a_is_cons & deref_ok)),
-                    syms.r_en.eq(read_sym | (a_is_sym & deref_ok)),
+                    heap.r_en.eq(heap_read),
+                    syms.r_en.eq(syms_read),
                     names.r_en.eq(read_name),
                     ucode.r_en.eq(read_ucode),
                     rbuf.r_en.eq(read_rbuf),
@@ -297,3 +370,15 @@ class M1(Elaboratable):
                 ]
                 m.next = "IDLE"
         return m
+
+
+class M2(M1):
+    """M1 plus CAR and CDR, on a five-bit command port.
+
+    Nothing else changes: same three clocks, same liveness, same error priority. The
+    milestone is two decode cases and one field select each, which is what the spec
+    claims and what the fixture table measures.
+    """
+
+    WIDE = True
+    COMMANDS = M2_COMMANDS

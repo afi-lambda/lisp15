@@ -18,7 +18,7 @@ table, the boot image contents, the port list — is generated text, produced by
 | `m1-commands.svg` | all sixteen codes at once: which region each strobes, what it captures, what it raises | `tools/render_atlas.py` |
 | `m1-legality.svg` | the same verdicts as sixteen rows you can quote | `tools/render_legality.py` |
 | `m1-traces.svg` | a successful and a refused command on the same clock ruler | `tools/render_traces.py` |
-| `m2-dispatch.svg` | M2, specified and not built: the operand space and what CAR and CDR do with each class | `tools/render_m2.py` |
+| `m2-dispatch.svg` | M2: the operand space and what CAR and CDR do with each class, built in simulation and not yet on the board | `tools/render_m2.py` |
 
 Read them in that order. The floor plan gives the reader somewhere to put a
 fact; the word plane says which words may name something in it; the boot figure
@@ -48,10 +48,13 @@ before any figure can use them:
   region its own name promises, that DEREF reads both pointer regions and that
   NOP touches nothing.
 
-`tools/render_m2.py` is the one figure that draws something not built. It runs
+`tools/render_m2.py` is the one figure whose banner is a claim about the world: it
+takes the head-line from the spec's own `status`, so it said "specified, not built"
+while M2 was only a spec and says "built in simulation, not on the board" now. It runs
 `tools/m2_spec.py`'s checks first and refuses to draw if a derived claim stops
 holding, it takes every class, count, predicate and action from
-`docs/m2/m2-spec.json`, and it carries "M2 - specified, not built" on its face.
+`docs/m2/m2-spec.json`, and a spec that claims implementation the module does not have
+fails its own validator.
 Its test forbids the words the spec refuses to claim: no QUOTE cell, no resource
 number, no one-edge timing, no named role for the record's unused bits.
 

@@ -12,8 +12,9 @@ Three things the review round decided and this file obeys:
   - NIL is not a lane. It is symbol 0, drawn as an indented instance under the
     symbol row with the identical action, which is how "no branch" is shown rather
     than asserted;
-  - every lane here is a commitment, not an observation. M2 does not exist, so the
-    panel says so across its face.
+  - the banner is read from the spec's own `status`, not typed here: while M2 was only
+    specified it said so, and now that the RTL exists it says what has not been done
+    (nothing has been on a board) rather than claiming a measurement.
 """
 
 import math
@@ -133,6 +134,14 @@ def ruler(x, y, w, fields, title, note):
     return b
 
 
+def banner(spec):
+    """The head-line claim, taken from the spec so it cannot go stale on the drawing."""
+    status = spec.get("status", "proposed")
+    if status.startswith("implemented"):
+        return "M2 \u2014 built in simulation, not on the board"
+    return "M2 \u2014 specified, not built"
+
+
 def main(argv):
     spec = S.load()
     # the spec must pass its own check before a pixel is drawn
@@ -159,7 +168,7 @@ def main(argv):
                        10, INK, weight="bold"))
 
     body.append(d.rect(1004, 22, 196, 26, "#fef3c7", "#b45309", rx=4, sw=1.1, dash="4 3"))
-    body.append(d.text(1102, 40, "M2 \u2014 specified, not built", 10, "#92400e",
+    body.append(d.text(1102, 40, banner(spec), 10, "#92400e",
                        weight="bold", anchor="middle"))
 
     for x, label in ((COL_NAME, "operand class"), (COL_BAR, f"words, of {total:,}"),
@@ -245,11 +254,11 @@ def main(argv):
 
     body.append(d.text(660, ky + 28, "what the picture is not", 10, INK, weight="bold"))
     body.append(d.text(660, ky + 44,
-                       "Not a measurement: M2 has no RTL, so every lane is a commitment "
-                       "and the panel keeps saying so until those", 8.5, d.MUTED))
+                       "Not a measurement of hardware: the lanes are run in simulation by "
+                       "the 42 fixtures, and no bitstream exists, so the", 8.5, d.MUTED))
     body.append(d.text(660, ky + 58,
-                       "commitments become checks. The counts are the one proved part "
-                       "\u2014 262144 words classified, with check and is_live", 8.5,
+                       "panel says simulation rather than measurement. The counts are the "
+                       "proved part \u2014 262144 words classified, with check and is_live", 8.5,
                        d.MUTED))
     body.append(d.text(660, ky + 72,
                        "agreeing on every one of them.", 8.5, d.MUTED))
@@ -269,8 +278,8 @@ def main(argv):
     body.append(d.text(40, 866,
                        "generated from docs/m2/m2-spec.json by tools/render_m2.py, which "
                        "runs the spec's validator first and refuses to draw if a claim "
-                       "stops holding. Every lane is a commitment: M2 is specified, not "
-                       "built, and nothing on this page has been measured.", 8, d.MUTED))
+                       "stops holding. The banner is the spec's own status: the lanes are "
+                       "simulated, not measured on the board.", 8, d.MUTED))
 
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, "m2-dispatch.svg")

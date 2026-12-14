@@ -356,8 +356,10 @@ def command_sweep():
         ("stack full", dict(a=0x10001, b=O.NIL, sp=512), 5),
         ("stack empty", dict(a=0x10001, b=O.NIL, sp=0), 6),
     ]
-    cmds = {k[4:]: v for k, v in vars(M).items()
-            if k.startswith("CMD_") and isinstance(v, int)}
+    # the machine's own command list, not every CMD_* name in the module: M2's two
+    # extra codes live here too, and a four-bit port would truncate them into CONS
+    # and NOP, which is exactly what the first run of this sweep reported
+    cmds = dict(M.M1.COMMANDS)
     out = {name: {"reads": set(), "writes": set(), "q": False, "obj": False,
                   "hp": set(), "sp": set(), "errors": set()}
            for name in cmds}
@@ -435,7 +437,6 @@ def command_sweep():
 
 
 def commands():
-    """Code -> name, in code order, from the module itself."""
+    """Code -> name, in code order, from the machine's own command list."""
     from lisp15 import m1 as M
-    return sorted(((v, k[4:]) for k, v in vars(M).items()
-                   if k.startswith("CMD_") and isinstance(v, int)))
+    return sorted(((code, name) for name, code in M.M1.COMMANDS))
