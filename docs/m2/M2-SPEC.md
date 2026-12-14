@@ -1,128 +1,166 @@
 # M2 — elementary operations
 
-Version 0.1, 2026-12-14. Machine-readable twin: `m2-spec.json`. Validator:
-`tools/m2_spec.py --check`.
+Version 0.2, 2026-12-14. Machine-readable twin: `m2-spec.json`. Validator:
+`tools/m2_spec.py --check`. Status: **proposed** — nothing in M2 is built.
 
-M1 delivered objects, the boot image and sixteen commands. M2 delivers the
-operations the language calls elementary: CAR and CDR. It is deliberately a small
-milestone, and the spec is small for the same reason — the point of this file is
-not to describe a system, it is to fix the four rules that a drawing of M2 would
-otherwise have to invent.
+M1 delivered objects, the boot image and sixteen commands. M2 delivers the two
+operations the language calls elementary that M1 lacks: CAR and CDR. It is a small
+milestone and this file is small for the same reason. Its job is not to describe a
+system; it is to fix the rules a drawing of M2 would otherwise invent, and to keep
+three kinds of statement apart.
 
-## 1. What M2 adds
+## The three kinds of claim
 
-Two commands, `CAR` = 16 and `CDR` = 17. The command port is four bits wide
-because M1 has exactly sixteen codes, so the first two additions widen it to
-five bits. That is the whole change to the port: `a`, `b`, `din`, `q`, `obj`,
-`err`, `hp`, `sp` and the three clocks stay as they are.
+| kind | meaning | enforced by |
+|---|---|---|
+| `derived` | a fact about M1 | `tools/m2_spec.py` proves it against `objects.py`, `boot.py`, `m1.py` |
+| `commitment` | an M2 requirement no machine can prove until M2 RTL exists | carries `checked_by`; the renderer must not mark it observed |
+| `decision` | a choice whose alternative is real | carries `revisit_at` |
 
-No new region. Both commands read `heap` and `syms`, which M1 already
-instantiates, so M2 adds no block RAM. The LUT and EBR delta is to be measured at
-exit, not asserted here.
+Version 0.1 had two kinds and used `derived` for things that were really M2 design:
+the fact is M2-01 in this version, and the commitment that chooses the codes is
+M2-02. That was the first thing the 2026-12-14 review round caught, independently,
+in all three answers.
 
-## 2. The one interesting thing: CDR reads two regions
+## 1. The port
 
-CDR is the first command whose region depends on its operand. CAR is simple: a
-cons row gives the car field at bits 17:0, and everything else is refused. CDR is
-where Lisp 1.5 stops looking like a list machine:
+M2-01 is the fact: M1 defines sixteen codes, 0 to 15, and the command port is four
+bits wide. M2-02 is the commitment it forces: CAR = 16, CDR = 17, the port becomes
+five bits, and nothing else on the port changes — `a`, `b`, `din`, `q`, `obj`,
+`err`, `hp`, `sp` keep their widths. Codes 18 to 31 stay unused, and M2-14 decides
+what they do rather than leaving them undefined.
 
-| operand class | region | field | result |
-|---|---|---|---|
-| cons, live | heap | cdr, bits 35:18 | the second half of the pair |
-| symbol, interned | syms | plist, bits 26:9 | its property list |
-| NIL | syms | plist, bits 26:9 | NIL's property list |
-| fixnum | — | — | refuse, `err = 4` |
-| character | — | — | refuse |
-| function | — | — | refuse |
-| invalid word | — | — | refuse |
+M2-10 is the per-command region rule, stated distributively because version 0.1 got
+it wrong: CAR reads `heap` only, CDR reads `heap` or `syms`, never both, and neither
+reads anything on a refusal. M2-11 is the consequence: no new region is needed,
+because both already exist. Whether the mapped block count is unchanged is a
+separate question that only the M2 netlist answers, so `measured_delta` stays null.
 
-CAR, for contrast, returns for `cons` only and refuses the other six classes.
+## 2. Layouts
 
-The NIL row is not a special case and that is the claim worth noticing: NIL is
-symbol 0, so CDR of NIL is CDR of a symbol, and it returns record 0's plist. The
-M1 boot image already fixes that pointer at `0x10003` (row 3), so the M1-EXIT
-item carried forward — "M2: CDR(NIL) reads record 0 and returns its PLIST" —
-resolves without a branch in the RTL. If someone later decides NIL's plist should
-be NIL itself, that is a boot-image change, not a CAR/CDR change.
+M2-03 fixes the two rows, both 36 bits, both already in M1: a cons row has car at
+17:0 and cdr at 35:18; a symbol record has index at 8:0, plist at 26:9, and 35:27
+carrying no meaning in M2. M2-04 is the commitment that uses them: an 18-bit result
+lands in `q[17:0]` with the higher bits zeroed, `obj` is not written by either
+command, and a figure may not draw an 18-bit `q`.
 
-Refusing `function` is a **decision**, not a derivation. FUNCTION shares tag 10
-with SYMBOL, so a function word passes the encoding test, but M2 has no function
-table to read, so there is no record to return. It is revisited at M5, when
-APPLY and the function classes arrive.
+## 3. The classifier
 
-## 3. Liveness, not encoding
+The dispatch is not a list of class names, because "class" turned out to mean four
+different things in version 0.1: seven names in the prose, seven plus `dead` in the
+claims, seven rows in the table, and two dead rows outside it. It is now an ordered
+rule list over the 18-bit word — first match wins — and the validator enumerates all
+262144 words through it, requires that each word matches exactly one class, and then
+compares the result with `objects.check` and `objects.is_live` word by word.
 
-M2 inherits the M1 split and must not merge it. `check()` answers "is this word a
-well-formed encoding"; `is_live()` answers "may this pointer be dereferenced",
-which for a cons also requires `row < hp` and for a symbol requires the index to
-be one of the interned records. CAR and CDR are dereferences, so they use the
-second. `CHECK` remains the command that answers the first alone.
+The classes are `fixnum`, `live_cons`, `dead_cons`, `live_symbol`, `dead_symbol`,
+`nil`, `function`, `character` and `invalid`. `dead` is a liveness state of two
+classes, not a peer of them, and `nil` is an instance of `live_symbol` — index 0 of
+the same region, with the identical action, which is how the panel shows that no
+branch exists.
 
-The practical consequence: a cons word pointing at the heap top is a perfectly
-well-formed 18-bit object, and CAR of it is refused. The word plane in
-`docs/arch/` already shows those two verdicts as different colours, and the
-column of dead-but-well-formed cells is exactly the set M2 must refuse.
+| command | live_cons | live_symbol | nil | every other class |
+|---|---|---|---|---|
+| CAR = 16 | `heap[row]` → car 17:0 | refuse | refuse | refuse |
+| CDR = 17 | `heap[row]` → cdr 35:18 | `syms[i]` → plist 26:9 | same action as live_symbol | refuse |
 
-## 4. The three clocks do not change
+M2-05 is the discriminator version 0.1 missed: FUNCTION and SYMBOL share tag 10
+and are separated by bit 15. M2 must test that bit before it tests the index, or a
+function word whose low nine bits are below the interned count aliases an interned
+symbol and strobes the symbol region. `objects.function(0)` is exactly that word,
+and the validator classifies it as `function`, not `nil`.
 
-CAR and CDR are memory reads, so they cost the same three edges as every other
-read: the address and strobe in EXEC, the row captured in DONE, one edge after the
-region answers. They cannot be answered in a single edge the way CHECK, ATOM, NULL
-and EQ are, and the capture register is `q` as before.
+M2-06 keeps the two verdicts apart. `check()` accepts a cons row at the heap top
+and a symbol index at the interned count; `is_live()` refuses both, refuses every
+function word, and accepts fixnums and characters as values. CAR and CDR are
+dereferences, so they use the second. CHECK remains the command that answers the
+first alone. Refusing CDR of a function is therefore inherited rather than chosen:
+M1 has no function table, so there is nothing to return, and no milestone changes
+that.
 
-That asymmetry is the thing a reader should take from an M2 picture: four
-commands decide from the operand alone, two must go to memory, and the difference
-is one command port wide and two clock edges deep.
+M2-07 is the consequence worth drawing: capacity is not reachability. The heap has
+4096 rows and 207 are live at boot; the symbol region has 512 slots and 26 are
+interned. The rest are words that pass `check()` and can never be dereferenced,
+because liveness stops at the interned count. M2-08 is the corollary a reader will
+ask about: NIL is symbol 0, so CDR of NIL is CDR of a symbol and needs no branch, and
+it returns record 0's plist, `0x10003` at boot. A walker that overruns `(A)`
+therefore lands on NIL's property list rather than faulting — worth stating in the
+panel instead of letting a reader discover it.
 
-## 5. What M2 does not do
+## 4. Time, measured
 
-Named here so a figure can ghost them rather than imply them:
+Version 0.1 claimed CHECK, ATOM, NULL and EQ answer in one edge and CAR and CDR
+would be two edges deeper. That was false, and the review round said so three
+times. M2-09 now records what a simulation of all seven command shapes shows: the
+operand is latched entering EXEC, the strobes live during EXEC, `err` is latched
+leaving EXEC, and `done` rises leaving DONE — for every command, CHECK included.
+There is no class of command that finishes in one edge.
 
-| not in M2 | arrives |
-|---|---|
-| interning, property insertion | M3 |
-| EVAL, EVLIS, EVCON | M4 |
-| APPLY, the a-list, function classes | M5 |
-| PROG, SETQ | M6 |
-| reader, printer | M7 |
-| arithmetic | M8 |
-| garbage collection | M9 |
+What differs is the source of the DONE capture: a region's output for a read, the
+operand latch for the four predicates. One clock of memory latency is absorbed
+inside the three-edge frame, not added to it. The panel must not draw a timing
+asymmetry, and the validator fails if the measured edges stop matching the claim.
 
-Two of these deserve an argument now rather than later:
+## 5. The refusal contract
 
-**QUOTE is not hardware at M2.** The test plan's first M2 case is
-`(QUOTE (A B C))`, but QUOTE is an FSUBR and FSUBRs arrive with APPLY at M5. At
-M2 the harness submits operands that are already quoted, and the M2 figure says
-so in the corner where it would otherwise be a lie. If that is unacceptable, the
-alternative is to promote a QUOTE pass-through into M2 — it is a one-command
-change, but it moves an M5 concept into M2 for the sake of a test vector.
+M2-12 commits to the whole transaction, not just the error code, and applies it to
+CDR as well as CAR: no read strobe, no write strobe, `hp` and `sp` unchanged, `q` and
+`obj` preserved from the previous transaction, `err = invalid` leaving EXEC, `done`
+rising leaving DONE. The last three are inherited from M1's refused DEREF, which the
+validator measures; the strobes are the new part.
 
-**M2 does not touch ATOM, EQ, NULL or CHECK.** It adds their fixtures from test
-plan §6 — ATOM on a symbol, a cons and NIL; EQ on two identical symbols, two
-distinct symbols, two identical cons pointers, two equal fixnums and a fixnum
-against a symbol; NULL on NIL and on non-NIL — ten fixtures, no RTL change.
+M2-13 states the consequence a reader would otherwise assume away: the returned
+field is not validated. CAR of a live row whose car is a malformed word returns
+that malformed word. Validating the operand does not validate what it points at.
 
-## 6. How this file stays honest
+M2-17 keeps the names and the numbers apart: the file says `invalid`, the machine
+says 4, and the validator asserts the mapping against `m1.ERR_*` so prose and RTL
+cannot drift apart silently.
 
-`tools/m2_spec.py --check` reads `m2-spec.json` and compares every `derived` claim
-with the machine:
+## 6. What M2 does not do
 
-| claim | checked against |
-|---|---|
-| M2-01 sixteen codes, four-bit port, CAR/CDR next | `CMD_*` in `m1.py`, `M1.cmd` width |
-| M2-02/03 cons row fields 17:0 and 35:18 | `cell_car`, `cell_cdr`, `make_cell` |
-| M2-04 record plist at 26:9 | `boot.symbol_record` |
-| M2-07 liveness stricter than encoding | `check`, `is_live` at the heap top |
-| M2-08 CDR(NIL) = record 0's plist = 0x10003 | boot image record 0, `index_of(NIL)` |
-| M2-09 three clocks, capture in `q` | a simulation of `READ_HEAP 206` |
-| M2-10 no new region | the regions `M1` instantiates |
-| M2-12 EQ is identity, not structure | `objects.eq` |
-| M2-13 the ghosts name real milestones | test plan §7–13 |
+M2-15 is the QUOTE decision, and it moved. Keeping QUOTE out of M2 hardware is
+right — there is no evaluator to suppress — but version 0.1 put its return at M5,
+which would have pushed the same hole into M4, where EVAL arrives and QUOTE is its
+first branch in the manual's universal function. The revisit is M4. The test plan's
+standalone `(QUOTE (A B C))` vector is waived out of M2 to M4, and the rest of
+section 6 is re-read as `(CAR '(A B C))`, `(CDR '(A B C))` and their kin.
 
-The three `decided` claims (M2-05, M2-06, M2-11) carry the milestone at which they
-are revisited, and the validator refuses any decided claim without one. The
-dispatch tables must be total over the seven object classes, so no class can fall
-through a case analysis that forgot it.
+M2-16 removes the trap under those fixtures: M1 already has CONS, the allocating
+write, so a fixture builds its list with CONS and every row is below `hp` and live.
+A harness that pokes rows past `hp` is constructing the refusal case, and its
+"passing" CAR test would be a test of the wrong thing.
+
+M2-18 records that ATOM, EQ, NULL and CHECK are unchanged, and adds the eleven
+fixtures section 6 asks for, including the one that actually discriminates identity
+from structure: two distinct conses with equal contents must not be EQ.
+
+M2-19 names the ghosts so the panel can mute them rather than imply them: PROG and
+SETQ at M6, interning and property insertion at M3, EVAL, EVLIS, EVCON and QUOTE at
+M4, APPLY, the a-list and the function classes at M5, reader and printer at M7,
+arithmetic at M8, garbage collection at M9. Version 0.1 dropped M6; the review
+caught that, and the validator now requires the ghost table to be complete.
+
+## 7. How this file stays honest
+
+`tools/m2_spec.py --check` runs four checks and refuses to pass if any fails:
+
+1. **The classifier is exhaustive.** All 262144 words, exactly one class each, and
+   `check()`/`is_live()` agree with the classification on every word. The counts
+   are asserted to sum to 2^18.
+2. **Every class has one action per command.** No class falls through to an
+   undefined outcome; accepts name a region and a field, refusals name an error.
+3. **Every derived claim equals M1.** Sixteen codes and a four-bit port, the two
+   row layouts, bit 15 as the discriminator, liveness against both limits, the
+   three-edge timing measured on seven command shapes, the fourteen block RAMs in
+   the netlist, CONS's code, the error mappings, EQ's two behaviours, and the ghost
+   milestones against the test plan.
+4. **Prose and data name the same claims.** A claim in the JSON that the prose never
+   mentions fails, and a claim id in the prose that the JSON does not carry fails.
+   Version 0.1 drifted in both directions.
 
 `tests/test_m2_spec.py` runs the same checks under pytest, so a change to the
-encoding breaks the suite rather than the drawing.
+encoding breaks the suite rather than the drawing. When M2 RTL exists, each
+`commitment` becomes a `derived` claim with a real check, and `status` moves from
+`proposed` to `verified` — at which point the panel may stop saying "specified, not
+built" and start saying what it measured.
