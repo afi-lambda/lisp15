@@ -462,3 +462,27 @@ Both are computed the same way as before: sampled from the simulator and
 asserted, or evaluated through `check` and `is_live`. The lesson recorded for
 later milestones: for this reader, derive a waveform or a table before deriving
 a plot.
+
+## M2, first red
+
+### 2026-12-14 — M2-F01, `test_f01_car_of_a_built_list`
+
+Written from `docs/m2/M2-FIXTURES.md` after that table was reviewed
+(`SYNTHESIS-m2-fixtures.md`). The harness builds `(NUMBERP GREATERP PLUS)` through the
+command port with CONS, reads all three rows back through READ_HEAP and compares them
+with `objects.make_cell` before scoring anything, then drives CAR = 16.
+
+The setup passes. The fixture fails on its first assertion:
+
+    >       assert car[0]["heap_r"] == 1, "CAR must assert the heap read strobe in EXEC"
+    E       AssertionError: CAR must assert the heap read strobe in EXEC
+
+Reason: **no strobe, not implemented**. The machine on `master` has sixteen commands
+and a four-bit `cmd` port, so code 16 is truncated to 0 and the transaction is a NOP:
+`done` still rises on the third edge, `err` stays 0, and no region is read.
+
+Not a harness fault, which is why it counts: the test builds, drives and reads back
+correctly, and fails on the assertion that describes M2's first claim. The earlier
+draft of this test failed on `RuntimeError: Cannot add a clock to a running
+simulation` because it created a simulator per transaction; that was fixed before the
+failure above was taken, per `docs/TDD.md` step 2.
