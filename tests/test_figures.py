@@ -1,0 +1,171 @@
+"""The figures are claims: this checks the claims, not the drawing.
+
+Three things are checked here, in increasing order of cost:
+
+1. the numbers `figures_model` derives are the numbers the figures print;
+2. the rule the word plane colours is the rule the RTL implements, word for
+   word, over the witness set the plane points at;
+3. the labels that used to drift (state names, function word, car and cdr) are
+   still the labels the source uses.
+
+Nothing here reads the SVG for its geometry. A figure whose pixels move but
+whose claims hold is not a bug; a figure whose claims move is.
+"""
+
+import os
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+import pytest
+from amaranth.sim import Simulator
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.join(HERE, "..")
+sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+import figures_model as F                      # noqa: E402
+from lisp15 import boot, objects as O          # noqa: E402
+from lisp15.m1 import CMD_CHECK, CMD_DEREF, ERR_OK, M1   # noqa: E402
+
+ARCH = os.path.join(ROOT, "docs", "arch")
+IMG = boot.build_boot()
+
+
+def svg(name):
+    path = os.path.join(ARCH, name)
+    assert os.path.exists(path), f"{name} is missing: run its generator"
+    ET.parse(path)                       # well-formed XML or this raises
+    return open(path).read()
+
+
+def command(cmd, a, b=0):
+    """Run one command and return what it latched: err, then the captured q."""
+    dut = M1(IMG)
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    out = {}
+
+    async def bench(ctx):
+        ctx.set(dut.start, 0)
+        ctx.set(dut.cmd, cmd)
+        ctx.set(dut.a, a)
+        ctx.set(dut.b, b)
+        await ctx.tick()
+        ctx.set(dut.start, 1)
+        await ctx.tick()
+        ctx.set(dut.start, 0)
+        await ctx.tick()
+        out["err"] = ctx.get(dut.err)
+        await ctx.tick()
+        out["q"] = ctx.get(dut.q)
+
+    sim.add_testbench(bench)
+    sim.run()
+    return out
+
+
+# ---------------------------------------------------------------- the model
+
+def test_figure_model_numbers():
+    """FIG-01 - the panels print derived numbers
+    Claims: region shapes, occupancy and mapped block counts come from the module, the boot image and the netlist
+    """
+    regions = F.regions()
+    assert regions["heap"] == (36, 4096, 207)
+    assert regions["syms"] == (36, 512, 26)
+    assert regions["names"] == (144, 512, 26)
+    blocks = F.measured_blocks()
+    if blocks is not None:                       # needs build/m1_netlist.v
+        assert blocks == {"heap": 8, "stack": 3, "names": 2, "syms": 1}
+
+
+def test_plane_claims():
+    """FIG-02 - four totals and one changed word
+    Claims: 191808 malformed, 65664 immediate, 4439 dead and 233 live at hp 207; only 0x100CF changes at hp 208
+    """
+    claims = F.plane_claims()
+    assert claims["hp207"] == [191808, 65664, 4439, 233]
+    assert claims["hp208"] == [191808, 65664, 4438, 234]
+    assert claims["changed"] == 0x100CF
+
+
+# ------------------------------------------------------- the model vs the RTL
+
+def test_plane_rule_is_the_rtl_rule():
+    """FIG-03 - the plane's colours are the machine's answers
+    Claims: CHECK accepts exactly the well formed words and DEREF exactly the live ones that have a row or record to read
+    """
+    for word, what, ok, live in F.witnesses():
+        checked = command(CMD_CHECK, word)
+        assert (checked["err"] == ERR_OK) == ok, (hex(word), what, checked)
+        if ok:
+            assert checked["q"] == 1, (hex(word), what, checked)
+
+        fetched = command(CMD_DEREF, word)
+        pointer = ok and live and O.tag(word) in (O.TAG_CONS, O.TAG_SYMBOL)
+        assert (fetched["err"] == ERR_OK) == pointer, (hex(word), what, fetched)
+
+
+# ------------------------------------------------------- the figures as files
+
+def test_floorplan_prints_derived_numbers():
+    """FIG-04 - the plan's numbers are the source's numbers
+    Claims: every shape, occupancy count, block RAM count, hp and sp label on the floor plan is the derived value
+    """
+    text = svg("m1-floorplan.svg")
+    regions = F.regions()
+    for name, (bits, rows, occ) in regions.items():
+        if name in ("rbuf", "pbuf"):
+            continue
+        assert f"{bits}x{rows}" in text, name          # shape, from the module
+        assert f"{occ} used" in text, name              # occupancy, from boot
+    blocks = F.measured_blocks()
+    if blocks:
+        for name, count in blocks.items():
+            assert f"{count} DP16KD" in text, name      # from the netlist
+    assert "hp = 207" in text
+    assert "between 206 and 207" in text                # the frontier is between rows
+    assert "sp = 0" in text
+
+
+def test_wordplane_prints_derived_numbers():
+    """FIG-05 - the plane's counts are on the page
+    Claims: the four verdict totals, the flipped word and the domain size appear in the figure that claims them
+    """
+    text = svg("m1-wordplane.svg")
+    claims = F.plane_claims()
+    for code in (F.LIVE, F.DEAD, F.IMMEDIATE, F.MALFORMED):
+        assert str(claims["hp207"][code]) in text, code
+    assert "0x100CF" in text
+    assert "262144" in text
+    # the plane is one pixel per word over 512 x 512, whatever the legend says
+    assert text.count("<rect") > 400
+
+
+def test_labels_that_used_to_drift():
+    """FIG-06 - the labels the review caught are the source's
+    Claims: car is low in a cons row, the symbol index is low in a record, a function word has bit 15, and the trace uses IDLE, EXEC, DONE
+    """
+    # car is the low half of a cons row, and the field ruler must say so
+    fields = F.fields()
+    heap = {label: (msb, lsb) for label, msb, lsb, _ in fields["heap"]}
+    assert heap["car"] == (17, 0) and heap["cdr"] == (35, 18)
+    assert O.make_cell(0x3FFFF, 0) == 0x3FFFF           # car low, checked
+
+    # the symbol record's index is low, the plist in the middle
+    syms = {label: (msb, lsb) for label, msb, lsb, _ in fields["syms"]}
+    assert syms["idx"][0] < syms["plist"][0] < syms["spare"][0]
+
+    # a function word needs bit 15; 0x20020 is a symbol and must not be drawn
+    # as a function anywhere
+    legality = svg("m1-legality.svg")
+    assert "0x28020" in legality
+    assert not re.search(r"0x20020[^<]*FUNCTION", legality)
+
+    # the trace names the states the FSM has
+    traces = svg("m1-traces.svg")
+    for state in ("IDLE", "EXEC", "DONE"):
+        assert state in traces
+    assert "decide" not in traces.replace("decides", "")

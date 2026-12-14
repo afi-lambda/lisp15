@@ -3,44 +3,59 @@
 `CONTRACT.md` states what these figures must show, which check backs each
 obligation, and what is deliberately left to the code.
 
-Four figures, each answering a question the code makes hard. Everything else
-that used to be a picture is now generated text: the command table from
-`tools/check_figure_contract.py`, the boot image contents in
-`docs/m1/M1-EXIT.md`.
+Four figures, drawn as a sequence rather than as an inventory. Two of them each
+own one coordinate system; the other two are the table and the timing strip that
+go with them. Everything that used to be a picture of a table — the command
+table, the boot image contents, the port list — is generated text, produced by
+`tools/check_figure_contract.py` and `docs/m1/M1-EXIT.md`.
 
 | file | what it answers | generator |
 |---|---|---|
-| `m1-architecture.svg` | what exists, at what width, and what it costs on the part | `tools/render_diagrams.py` |
-| `m1-data-formats.svg` | one bit ruler for tag, payload, row, record, name and frame | `tools/render_diagrams.py` |
-| `m1-legality.svg` | a verdict table: every kind of word, CHECK, and DEREF at two heap tops | `tools/render_legality.py` |
-| `m1-traces.svg` | a successful and a refused command on the same edge ruler | `tools/render_traces.py` |
+| `m1-floorplan.svg` | what exists, at what size, how full it is, and what it costs on the part | `tools/render_floorplan.py` |
+| `m1-wordplane.svg` | every object word, by verdict: the whole of CHECK and DEREF in one picture | `tools/render_wordplane.py` |
+| `m1-legality.svg` | the same verdicts as sixteen rows you can quote | `tools/render_legality.py` |
+| `m1-traces.svg` | a successful and a refused command on the same clock ruler | `tools/render_traces.py` |
+
+Read them in that order. The floor plan gives the reader somewhere to put a
+fact; the word plane says which words may name something in it; the table and
+the trace are for looking things up afterwards.
 
 ## How they stay honest
 
-The two static figures read `lisp15.boot` and the measured synthesis numbers, so
-their labels come from the sources rather than from a copy.
+The numbers live in `tools/figures_model.py`, which derives them and asserts them
+before any figure can use them:
 
-The other two do more than read: they check the machine before drawing.
+- region shapes come from the `Region` objects `M1` builds, occupancy from the
+  boot image, and the mapped block RAM count from parsing `build/m1_netlist.v` —
+  so "8 DP16KD" on the heap is the netlist's number, not a copy of it;
+- the field boundaries are checked against the packers, not against a comment:
+  `make_cell` must put car in 17:0, `boot.symbol_record` must match every boot
+  record, and every name entry must decode back to the symbol it belongs to;
+- the word plane is computed by calling `objects.check` and `objects.is_live`
+  over all 262144 words at two heap tops, and the script refuses to draw unless
+  the four totals are the expected ones and exactly one word changes verdict.
 
-- `render_legality.py` computes every cell by calling `objects.check` and
-  `objects.is_live`, so the table cannot drift from the module; it also asserts
-  that row 207 is well formed at both heap tops, refused at hp 207 and allowed
-  at hp 208, and that a live word is always a well-formed one.
-- `render_traces.py` runs both commands in Amaranth's simulator and asserts the
-  values it draws: the write strobe and its address in the execute cycle,
-  `obj = 0x100CF` and `hp` 207 to 208 on the capture edge, the refused lane
-  writing nothing and leaving `hp` alone, and `err = 4` landing one edge before
-  `done` rises.
+`tools/render_traces.py` still simulates before drawing, and asserts every level
+it plots.
 
-`tools/check_figure_contract.py` then checks the part no generator can: every
-command has a row in the text table, every row names a real command, every
-error code has a name, every command has a fixture or a recorded reason, and
-all four figures exist and parse.
+`tests/test_figures.py` closes the last gap: it runs CHECK and DEREF on the
+machine for all sixteen witness words and requires the RTL's answers to match the
+colours in the plane, so the plane is checked against the module and not only
+against the Python predicate it was drawn from. It also pins the labels that used
+to drift: car in the low half, the symbol index in the low nine bits, a function
+word with bit 15 set, and the FSM's own state names in the trace.
+
+`tools/check_figure_contract.py` checks the part no generator can: every command
+has a row in the text table, every row names a real command, every error code has
+a name, every command has a fixture or a recorded reason, and all four figures
+exist and parse.
 
 Regenerate with:
 
-    .venv/bin/python tools/synth_m1.py
-    .venv/bin/python tools/render_diagrams.py
+    .venv/bin/python tools/synth_m1.py            # the netlist the plan reads
+    .venv/bin/python tools/render_floorplan.py
+    .venv/bin/python tools/render_wordplane.py
     .venv/bin/python tools/render_legality.py
     .venv/bin/python tools/render_traces.py
     .venv/bin/python tools/check_figure_contract.py
+    .venv/bin/python -m pytest tests/test_figures.py

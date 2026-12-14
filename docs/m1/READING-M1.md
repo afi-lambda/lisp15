@@ -52,9 +52,13 @@ sentence halves the file when you are looking for where something happens.
 
 ## Where the figures fit
 
-`m1-architecture.svg` is section 0 and the regions in `__init__`.
+`m1-floorplan.svg` is section 0 and the regions in `__init__`: same shapes, same
+scale, with the boot image's occupancy and the block RAMs the netlist maps.
+`m1-wordplane.svg` is sections 1 and 2 read as one picture: every object word
+coloured by whether CHECK accepts it and whether DEREF would follow it, which is
+why the two are separate predicates and why `hp` appears in one of them.
 `m1-traces.svg` is sections 3, 4 and 7: one CONS per lane, the guards, and what
-each of the three edges leaves behind. `m1-legality.svg` is the reason `CHECK`
-and `DEREF` are separate predicates. There is no state graph and no command
-table in a picture: the table is printed by `tools/check_figure_contract.py`,
-and the states are the three rows of the ruler above.
+each of the three edges leaves behind. `m1-legality.svg` quotes the plane as
+sixteen rows. There is no state graph and no command table in a picture: the
+table is printed by `tools/check_figure_contract.py`, and the states are the
+five sampled periods of the trace ruler.

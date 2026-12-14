@@ -29,7 +29,7 @@ Tests
 
     pytest -q
 
-40 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
+46 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
 runs before every other M1 fixture. From M2 the tests are written first; see
 `docs/TDD.md`.
 
@@ -53,16 +53,21 @@ projection is what the M10 readback gate exists to check.
 
 Figures
 
-    PYTHONPATH=src .venv/bin/python tools/synth_m1.py
-    PYTHONPATH=src .venv/bin/python tools/render_diagrams.py
-    PYTHONPATH=src .venv/bin/python tools/render_legality.py
-    PYTHONPATH=src .venv/bin/python tools/render_traces.py
+    .venv/bin/python tools/synth_m1.py
+    .venv/bin/python tools/render_floorplan.py
+    .venv/bin/python tools/render_wordplane.py
+    .venv/bin/python tools/render_legality.py
+    .venv/bin/python tools/render_traces.py
     .venv/bin/python tools/check_figure_contract.py
+    .venv/bin/python -m pytest tests/test_figures.py
 
-Four figures in `docs/arch/`: architecture, data formats, the legality map and
-the two-command trace. What used to be drawn — the state graph, the command
-table, the test map, the boot image — is now generated text, because a picture
-of a table is not a reading aid.
+Four figures in `docs/arch/`, read in order: the floor plan (seven regions at
+one scale, filled to occupancy, with the block RAMs the netlist actually
+instantiates), the word plane (all 262144 object words coloured by CHECK and
+DEREF, where exactly one cell changes when the heap top moves), the legality
+table as its appendix, and the two-command trace. Everything in them comes from
+`tools/figures_model.py`, which asserts it against the module, the boot image
+and the mapped netlist before drawing.
 
 Environment
 
