@@ -1,19 +1,20 @@
 # M2 fixtures
 
-Version 0.1, 2026-12-14. Data: `m2-fixtures.json`. Validator and
+Version 0.2, 2026-12-14. Data: `m2-fixtures.json`. Validator and
 renderer: `tools/m2_fixtures.py`, which regenerates this file (`--write`) and refuses
 to pass (`--check`) if a fixture's expectation stops following from
 `docs/m2/m2-spec.json`.
 
 `docs/TDD.md` requires this table before the first M2 test: the test plan's section 6
 states inputs and expected results but mints no ids and does not say which error wins,
-so the ids are minted here and every expectation is derived from the spec's classifier
-and action tables rather than typed beside it.
+so the ids are minted here and every expectation is derived - including the expected
+word, which the first version of this table left as prose and the reviewers found in
+the first paragraph.
 
 ## The error column, decided
 
-Every M2 refusal is `err = 4`, and the precedence question the test plan leaves open is settled by the
-classifier rather than by the command:
+Operand refusals are `err = 4`, and the precedence question the test plan leaves open is settled by
+the classifier rather than by the command:
 
 1. a word the encoding test rejects is `invalid` and refused;
 2. a well-formed pointer that fails liveness - a cons row at or past `hp`, a symbol
@@ -21,33 +22,50 @@ classifier rather than by the command:
    same code;
 3. a well-formed, live word of a class the command does not accept is refused.
 
-Three different reasons, one code. The fixtures therefore distinguish them by class,
-not by error value, and no fixture depends on which check ran first.
+Three reasons, one code for operands. The fixtures distinguish them by class, not by
+error value, and none depends on which check ran first.
 
-## What is not here, and one substitution
+Opcode refusals are different. M1 had sixteen codes on a four-bit port, so it had no
+unused codes and no way to report one; M2 has fourteen of them and reports
+`no_such_command = 5`. That is a decision, recorded in M2-14, and it exists so a host
+can tell a bad opcode from a bad operand - with one code, F20 and F08 would be the
+same observation.
 
-`(QUOTE (A B C))` is waived to M4 (M2-15 in the spec): QUOTE is an FSUBR and there is
-no evaluator at M2 to suppress. The lists below are built with M1's CONS, so their
-rows are live - a harness that pokes rows past `hp` would be building the refusal
-case by accident.
+## What is not here, and two substitutions
 
-The test plan's `A`, `B` and `C` are also not available: the boot image carries 26
-symbols and none of them is a single letter, and interning is M3. Every fixture
-therefore uses symbols the image already has - CAR, CDR, CONS - and the shape of the
-test is unchanged. This was found by the validator, not by reading the plan again:
-the first draft of this table named A, B and C and `tools/m2_fixtures.py` refused to
-build them.
+`(QUOTE (A B C))` is waived to M4 (M2-15): QUOTE is an FSUBR and there is no evaluator
+at M2 to suppress. The lists below are built with M1's CONS, so their rows are live; a
+harness that pokes rows past `hp` would be building the refusal case by accident.
+
+The test plan's `A`, `B` and `C` are not in the boot image and interning is M3. The
+elements are NUMBERP, GREATERP and PLUS - indices 25, 23 and 20 - which span the
+symbol index range instead of clustering at the bottom, and which are not the commands
+under test, so a failure message can never read "expected CAR, got CAR". The first
+draft used CAR, CDR and CONS and the validator refused to build the letters; the
+review pointed out the second problem, that the command and its expected result were
+the same token.
+
+## The convention every refusal row depends on
+
+`q` and `obj` are primed with `0x1F0CF` and `0x20008` before each refusal row, and
+preservation is asserted on all three edges and against all seven regions. Without
+that, "q is preserved" is vacuous: a refusal that zeroes `q` passes whenever the reset
+value is also zero, and a state comparison before and after cannot see a write of the
+old value. The same rule covers setup: rows and records a fixture pokes are read back
+through the harness and compared with this validator's values before the command is
+scored, so a CONS that swaps car and cdr cannot pass alongside CAR and CDR that swap
+them back.
 
 ## The table
 
 | id | claim | command | operand | class | expected | err |
 |---|---|---|---|---|---|---|
-| M2-F01 | M2-04 | `CAR` | `(CAR '(CAR CDR CONS))`, the list built by CONS | live_cons | heap → car 17:0 | ok |
-| M2-F02 | M2-04 | `CDR` | `(CDR '(CAR CDR CONS))` | live_cons | heap → cdr 35:18 | ok |
-| M2-F03 | M2-08 | `CDR` | `(CDR (CDR (CDR '(CAR CDR CONS))))` | live_cons | heap → cdr 35:18 | ok |
-| M2-F04 | M2-08 | `CDR` | `(CDR NIL)` | nil | syms → plist 26:9 | ok |
-| M2-F05 | M2-04 | `CDR` | `(CDR 'CONS)` | live_symbol | syms → plist 26:9 | ok |
-| M2-F06 | M2-05 | `CAR` | `(CAR 'CAR)` | live_symbol | no read, no write | 4 |
+| M2-F01 | M2-04 | `CAR` | `(CAR '(NUMBERP GREATERP PLUS))`, the list built by CONS | live_cons | heap → car 17:0 = 0x20019 | ok |
+| M2-F02 | M2-04 | `CDR` | `(CDR '(NUMBERP GREATERP PLUS))` | live_cons | heap → cdr 35:18 = 0x100D0 | ok |
+| M2-F03 | M2-08 | `CDR` | `(CDR` of the last pair of `(NUMBERP GREATERP PLUS)`)` | live_cons | heap → cdr 35:18 = 0x20000 | ok |
+| M2-F04 | M2-08 | `CDR` | `(CDR NIL)` | nil | syms → plist 26:9 = 0x10003 | ok |
+| M2-F05 | M2-04 | `CDR` | `(CDR 'NUMBERP)`, the highest interned index | live_symbol | syms → plist 26:9 = 0x100CB | ok |
+| M2-F06 | M2-05 | `CAR` | `(CAR 'NUMBERP)` | live_symbol | no read, no write | 4 |
 | M2-F07 | M2-05 | `CAR` | `(CAR NIL)` | nil | no read, no write | 4 |
 | M2-F08 | M2-05 | `CAR` | `(CAR 42)` | fixnum | no read, no write | 4 |
 | M2-F09 | M2-06 | `CDR` | `(CDR 42)` | fixnum | no read, no write | 4 |
@@ -55,26 +73,41 @@ build them.
 | M2-F11 | M2-06 | `CDR` | CDR of character 65 | character | no read, no write | 4 |
 | M2-F12 | M2-05 | `CAR` | CAR of function 3 | function | no read, no write | 4 |
 | M2-F13 | M2-06 | `CDR` | CDR of function 3 | function | no read, no write | 4 |
-| M2-F14 | M2-06 | `CAR` | CAR of the row at hp | dead_cons | no read, no write | 4 |
+| M2-F14 | M2-05 | `CAR` | CAR of the row at hp | dead_cons | no read, no write | 4 |
 | M2-F15 | M2-06 | `CDR` | CDR of the row at hp | dead_cons | no read, no write | 4 |
 | M2-F16 | M2-05 | `CAR` | `(CAR 0x1F0CF)` | invalid | no read, no write | 4 |
 | M2-F17 | M2-06 | `CDR` | CDR of symbol 26 | dead_symbol | no read, no write | 4 |
 | M2-F18 | M2-12 | `CDR` | a successful CAR, then `(CDR 7)` | fixnum | no read, no write | 4 |
-| M2-F19 | M2-12 | `CAR` | CAR of the row at hp | dead_cons | no read, no write | 4 |
-| M2-F20 | M2-14 | `CODE_18` | command code 18 with a valid operand | n/a | no read, no write | 4 |
-| M2-F21 | M2-13 | `CAR` | CAR of a live row whose car is 0x1F0CF | live_cons | heap → car 17:0 | ok |
-| M2-F22 | M2-18 | `ATOM` | `(ATOM 'CAR)` | live_symbol | q = T | ok |
-| M2-F23 | M2-18 | `ATOM` | `(ATOM '(CAR CDR))` | live_cons | q = NIL | ok |
-| M2-F24 | M2-18 | `ATOM` | `(ATOM NIL)` | nil | q = T | ok |
-| M2-F25 | M2-18 | `EQ` | `(EQ 'CAR 'CAR)` | live_symbol | q = T | ok |
-| M2-F26 | M2-18 | `EQ` | `(EQ 'CAR 'CDR)` | live_symbol | q = NIL | ok |
-| M2-F27 | M2-18 | `EQ` | `(EQ x x)` for one cons | live_cons | q = T | ok |
-| M2-F28 | M2-18 | `EQ` | `(EQ 42 42)` | fixnum | q = T | ok |
-| M2-F29 | M2-18 | `EQ` | `(EQ 42 'CAR)` | fixnum | q = NIL | ok |
-| M2-F30 | M2-18 | `NULL` | `(NULL NIL)` | nil | q = T | ok |
-| M2-F31 | M2-18 | `NULL` | `(NULL 'CAR)` | live_symbol | q = NIL | ok |
+| M2-F19 | M2-12 | `CAR` | `(CAR` of the row at `hp`)`, hp advanced by CONS and sp by PUSH | dead_cons | no read, no write | 4 |
+| M2-F20 | M2-14 | `CODE_18` | codes 18 to 31 with a live cons, so an alias to a reading or writing command shows up | n/a | no read, no write | 5 |
+| M2-F21 | M2-13 | `CAR` | CAR of a live row whose car is 0x1F0CF | live_cons | heap → car 17:0 = 0x1F0CF | ok |
+| M2-F22 | M2-18 | `ATOM` | `(ATOM 'NUMBERP)` | live_symbol | q = 0x20001 | ok |
+| M2-F23 | M2-18 | `ATOM` | `(ATOM '(NUMBERP GREATERP))` | live_cons | q = 0x20000 | ok |
+| M2-F24 | M2-18 | `ATOM` | `(ATOM NIL)` | nil | q = 0x20001 | ok |
+| M2-F25 | M2-18 | `EQ` | `(EQ 'NUMBERP 'NUMBERP)` | live_symbol | q = 0x20001 | ok |
+| M2-F26 | M2-18 | `EQ` | `(EQ 'NUMBERP 'GREATERP)` | live_symbol | q = 0x20000 | ok |
+| M2-F27 | M2-18 | `EQ` | `(EQ x x)`, one cons bound twice | live_cons | q = 0x20001 | ok |
+| M2-F28 | M2-18 | `EQ` | `(EQ 42 42)` | fixnum | q = 0x20001 | ok |
+| M2-F29 | M2-18 | `EQ` | `(EQ 42 'NUMBERP)` | fixnum | q = 0x20000 | ok |
+| M2-F30 | M2-18 | `NULL` | `(NULL NIL)` | nil | q = 0x20001 | ok |
+| M2-F31 | M2-18 | `NULL` | `(NULL 'NUMBERP)` | live_symbol | q = 0x20000 | ok |
+| M2-F32 | M2-05 | `CAR` | CAR of symbol 26 | dead_symbol | no read, no write | 4 |
+| M2-F33 | M2-06 | `CDR` | `(CDR 0x1F0CF)` | invalid | no read, no write | 4 |
+| M2-F34 | M2-06 | `CDR` | `(CDR 0x20200)`, tag 10 with index 512 | invalid | no read, no write | 4 |
+| M2-F35 | M2-13 | `CDR` | CDR of a live row whose cdr is 0x30101, a reserved encoding | live_cons | heap → cdr 35:18 = 0x30101 | ok |
+| M2-F36 | M2-13 | `CDR` | CDR of symbol 3 after poking its plist to 0x20200 | live_symbol | syms → plist 26:9 = 0x20200 | ok |
+| M2-F37 | M2-16 | `CONS` | `(CONS 'NUMBERP NIL)`, code 1 on a five-bit port | live_symbol | heap written, hp + 1 | ok |
+| M2-F38 | M2-12 | `CAR` | a refused CDR, then `(CAR` of the pair (GREATERP)`)` | live_cons | heap → car 17:0 = 0x20017 | ok |
+| M2-F39 | M2-09 | `CAR` | `(CAR` of the row at `hp`)`, sampled on every edge | dead_cons | no read, no write | 4 |
+| M2-F40 | M2-06 | `CAR` | `(CAR` of row `hp-1` after one CONS of PLUS`)` | live_cons | heap → car 17:0 = 0x20014 | ok |
+| M2-F41 | M2-13 | `CDR` | `(CDR` of `(NUMBERP . 42)`)` | live_cons | heap → cdr 35:18 = 0x0002A | ok |
+| M2-F42 | M2-05 | `CDR` | `(CDR` of symbol 3, which is function 3 with bit 15 cleared`)` | live_symbol | syms → plist 26:9 = 0x10017 | ok |
 
-31 fixtures. Each one is a single command on a single operand,
-because `docs/TDD.md` asks for one fixture per change; the transaction fixtures
-(F18-F20) add one precondition and assert every port, which is what a refusal contract
-needs.
+42 fixtures. Each row is one command on one operand, because
+`docs/TDD.md` asks for one fixture per change; the sequence rows (F18, F19, F38) carry a
+precondition, which is what a refusal contract needs, and F39 is a timing claim the
+harness asserts rather than a value.
+
+Expected words are computed from the row the fixture builds or the record the image
+holds, and `--check` requires them to be pairwise distinct: two fixtures that expect
+the same word would let a selector defect pass both.

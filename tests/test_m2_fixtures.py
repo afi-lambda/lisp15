@@ -26,11 +26,17 @@ def test_m2_fixtures_follow_from_the_spec():
     assert m2_fixtures.check(spec, table) is True
 
     ids = [f["id"] for f in table["fixtures"]]
-    assert len(ids) == 31
-    assert ids[0] == "M2-F01" and ids[-1] == "M2-F31"
+    assert len(ids) == 42
+    assert ids[0] == "M2-F01" and ids[-1] == "M2-F42"
     refused = [f for f in table["fixtures"] if f["expect"]["verdict"] == "refuse"]
-    assert len(refused) == 15
-    assert all(f["expect"]["err"] == m2_spec.err_codes(spec)["invalid"] for f in refused)
+    assert len(refused) == 19
+    operand_refusals = [f for f in refused if "unused_code" not in f]
+    opcode_refusals = [f for f in refused if "unused_code" in f]
+    invalid = m2_spec.err_codes(spec)["invalid"]
+    no_such = m2_spec.claim(spec, "M2-14")["value"]["error_code"]
+    assert all(f["expect"]["err"] == invalid for f in operand_refusals)
+    assert all(f["expect"]["err"] == no_such for f in opcode_refusals)
+    assert no_such != invalid, "a host must be able to tell a bad opcode from a bad operand"
 
 
 def test_m2_fixtures_use_operands_m2_can_build():
@@ -47,9 +53,16 @@ def test_m2_fixtures_use_operands_m2_can_build():
                 continue
             for element in recipe.get("elements", []):
                 assert element in built.names, (f["id"], element)
-            if recipe.get("kind") == "symbol":
+            if recipe.get("kind") == "symbol" and "name" in recipe:
                 assert recipe["name"] in built.names, (f["id"], recipe["name"])
-    assert "A" not in built.names and "CAR" in built.names
+            if recipe.get("kind") == "symbol" and "index" in recipe:
+                assert 0 <= recipe["index"] < 26, (f["id"], recipe["index"])
+    assert "A" not in built.names and "NUMBERP" in built.names
+    # the elements must not be the commands under test: a failure would read "expected CAR, got CAR"
+    for f in table["fixtures"]:
+        for recipe in (f["operand"], f.get("operand_b")):
+            if recipe and recipe.get("kind") == "built_list":
+                assert not {"CAR", "CDR"} & set(recipe["elements"]), f["id"]
 
     # every result fixture either reads a region or is one of M1's predicates
     for f in table["fixtures"]:

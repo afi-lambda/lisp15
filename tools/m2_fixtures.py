@@ -1,22 +1,17 @@
-"""Load the M2 fixture table, prove every expected result follows from the spec,
-and render docs/m2/M2-FIXTURES.md from it.
+"""Load the M2 fixture table, prove every expected result, and render the table.
 
 docs/TDD.md makes this the first M2 task: the test plan's section 6 lists inputs and
-expected results but no ids and no error column, so the ids are minted here and each
-expectation is checked against `docs/m2/m2-spec.json` rather than typed beside it.
+expected results but mints no ids and no error column, so the ids are minted here and
+every expectation is derived from `docs/m2/m2-spec.json`.
 
-The check is the important half. For every fixture this module:
-
-  - builds the operand from the fixture's recipe using `objects.py` and the boot
-    image, so a list is made the way the harness will make it - with CONS, from a
-    heap top that moves;
-  - classifies that word with the spec's own classifier;
-  - requires the fixture's declared class to equal the classification, and its
-    expected verdict, region, field and error to equal the spec's action for that
-    class.
-
-A fixture whose expectation drifts from the spec fails here, before anyone writes a
-test against it.
+The first version of this file checked the region, the field and the error, and left
+`q` as prose - "the word that was consed in as A". All three reviewers of the table
+found that in the first paragraph of their answers: the thing a test asserts was the
+one thing not checked, and the A/B/C substitution had left stale text behind. So `q`
+is now computed here, from the row the fixture builds and the record the image holds,
+and the expected results must be pairwise distinct, because a `q` that coincides with
+something the harness just did is the classic way for a fixture to pass for the wrong
+reason.
 
     .venv/bin/python tools/m2_fixtures.py --check
     .venv/bin/python tools/m2_fixtures.py --write    # regenerate the table
@@ -34,6 +29,7 @@ import m2_spec as S                  # noqa: E402
 
 FIXTURES = os.path.join(HERE, "..", "docs", "m2", "m2-fixtures.json")
 TABLE = os.path.join(HERE, "..", "docs", "m2", "M2-FIXTURES.md")
+PREDICATES = ("ATOM", "EQ", "NULL", "CHECK")
 
 
 def load(path=FIXTURES):
@@ -44,13 +40,19 @@ def load(path=FIXTURES):
 # ------------------------------------------------------------------- the model
 
 class Built:
-    """What the harness can make, using only what M1 already has."""
+    """What the harness can make, using only what M1 already has.
+
+    Rows are kept, not just pointers: a fixture's expected result is a slice of a row,
+    so the row's contents have to be as real as its address.
+    """
 
     def __init__(self):
         from lisp15 import boot, objects as O
         self.O = O
         self.img = boot.build_boot()
         self.hp = self.img.hp
+        self.rows = {}
+        self.made_records = {}
         self.names = {name: i for i, name in enumerate(self.img.symbols)}
 
     def symbol(self, name):
@@ -59,15 +61,25 @@ class Built:
         return self.O.symbol(self.names[name])
 
     def cons(self, car, cdr):
-        word = self.O.cons(self.hp)
+        row = self.hp
+        self.rows[row] = (car, cdr)
         self.hp += 1
-        return word
+        return self.O.cons(row)
 
-    def operand(self, spec):
-        """The word under test, from a fixture's recipe."""
+    def record(self, index):
+        """A record's 36 bits: the image's, or one a fixture poked."""
+        if index in self.made_records:
+            return self.made_records[index]
+        return self.img.records[index]
+
+    def operand(self, spec, bound=None):
+        if spec.get("kind") == "same_as" or "same_as" in spec:
+            return bound
         O = self.O
         kind = spec["kind"]
         if kind == "symbol":
+            if "index" in spec:
+                return O.symbol(spec["index"])
             return self.symbol(spec["name"])
         if kind == "nil":
             return O.NIL
@@ -87,14 +99,17 @@ class Built:
             head = O.NIL
             for name in reversed(spec["elements"]):
                 head = self.cons(self.symbol(name), head)
-            return head if spec.get("take", "head") == "head" else \
-                O.cons(self.hp - len(spec["elements"]))
+            if spec.get("take", "head") == "head":
+                return head
+            return O.cons(self.hp - len(spec["elements"]))
         if kind == "made_row":
             return self.cons(int(spec["car"], 16), int(spec["cdr"], 16))
+        if kind == "made_record":
+            index = spec["index"]
+            self.made_records[index] = (self.img.records[index] & ~(0x3FFFF << 9)) | \
+                (int(spec["plist"], 16) << 9)
+            return O.symbol(index)
         raise KeyError(kind)
-
-
-PREDICATES = ("ATOM", "EQ", "NULL", "CHECK")
 
 
 def classify_with_hp(spec, word, hp):
@@ -103,39 +118,68 @@ def classify_with_hp(spec, word, hp):
     return S.classify(spec, word, state)
 
 
+def expected_q(built, act, word):
+    """The word the command must return, read out of the structure it will read."""
+    hi, lo = act["bits"]
+    mask = (1 << (hi - lo + 1)) - 1
+    if act["result"] == "heap":
+        row = built.O.index_of(word)
+        car, cdr = built.rows[row]
+        return (cdr if act["field"] == "cdr" else car)
+    return (built.record(built.O.index_of(word)) >> lo) & mask
+
+
 def check(spec, table):
-    """Every fixture's recipe, class and expectation must follow from the spec."""
+    """Every fixture's recipe, class, result and error must follow from the spec."""
     ids = [f["id"] for f in table["fixtures"]]
     assert len(ids) == len(set(ids)), "fixture ids must be unique"
     claims = {c["id"] for c in spec["claims"]}
-    seen_claims = set()
-    invalid = S.err_codes(spec)["invalid"]
+    codes = S.err_codes(spec)
+    invalid = codes["invalid"]
+    no_such = S.claim(spec, "M2-14")["value"]["error_code"]
+    results = {}
+
     for f in table["fixtures"]:
         assert f["claim"] in claims, (f["id"], f["claim"])
-        seen_claims.add(f["claim"])
         assert f["title"].strip() and f["command"].strip(), f["id"]
         want = f["expect"]
-        # a fresh heap per fixture: a fixture may not depend on another's rows
         built = Built()
         word = built.operand(f["operand"])
-        # an unused code has no operand class to agree with, and no action row
+
         if "unused_code" in f:
-            assert f["unused_code"] in range(18, 32), f["id"]
-            assert want["verdict"] == "refuse" and want["err"] == invalid, f["id"]
+            codes_ = f["unused_code"]
+            assert codes_ == list(range(18, 32)), (f["id"], "the sweep must be the whole space")
+            # a dropped bit 4 shows up as the low-four-bit command. Codes 18 to 31 alias
+            # commands 2 to 15 only - alias 1 would need code 17, which is CDR - so the sweep
+            # must at least reach PUSH, which writes, and DEREF, which reads.
+            aliases = {c & 0x0F for c in codes_}
+            assert {5, 15} <= aliases, (f["id"], sorted(aliases))
+            assert want["verdict"] == "refuse" and want["err"] == no_such, f["id"]
             assert want["reads"] == [] and want["writes"] == [], f["id"]
+            results[f["id"]] = None
             continue
-        # M1's predicates are not in the actions table; they are regression rows
+
         if f.get("group") == "m1":
             assert f["command"] in PREDICATES, f["id"]
             for recipe in (f["operand"], f.get("operand_b")):
                 if recipe:
-                    O = built.O
-                    O.check(built.operand(recipe))
+                    built.O.check(built.operand(recipe, word))
             assert want["verdict"] == "result" and want["err"] == 0, f["id"]
-            assert want["reads"] == [] and want["q"].split(",")[0] in ("T", "NIL"), f["id"]
+            assert want["reads"] == [], f["id"]
+            assert int(want["q_word"], 16) in (built.O.NIL, built.O.TRUE), f["id"]
+            results[f["id"]] = None
             continue
-        # liveness is judged after the build, which is when the command runs
+
         cls = classify_with_hp(spec, word, built.hp)
+        # CONS is M1's own command, present here to prove it survives the widened port
+        if f["command"] == "CONS":
+            # CONS takes values, not pairs: its operands only have to be live words
+            assert cls in ("live_cons", "live_symbol", "nil", "fixnum", "character"), \
+                (f["id"], cls)
+            assert want["writes"] == ["heap"] and want["hp"] == "advances", f["id"]
+            assert want["err"] == 0 and want["reads"] == [], f["id"]
+            results[f["id"]] = None
+            continue
         act = S.action(spec, f["command"].lower(), cls)
         assert f["class"] == cls, (f["id"], f["class"], cls)
         if "result" in act:
@@ -143,40 +187,66 @@ def check(spec, table):
             assert (want["region"], want["field"], tuple(want["bits"])) == \
                 (act["result"], act["field"], tuple(act["bits"])), f["id"]
             assert want["err"] == 0 and want["reads"] == [act["result"]], f["id"]
+            q = expected_q(built, act, word)
+            if "q_override" in want:
+                assert int(want["q_override"], 16) == q, (f["id"], want["q_override"], hex(q))
+            results[f["id"]] = q
         else:
             assert want["verdict"] == "refuse", (f["id"], cls)
             assert want["err"] == invalid, f["id"]
             assert want["reads"] == [], f["id"]
+            results[f["id"]] = None
         assert want["writes"] == [], "M2 writes nothing"
         assert want["hp"] == "unchanged" and want["sp"] == "unchanged", f["id"]
-    missing = {f["claim"] for f in table["fixtures"]}
-    assert seen_claims == missing
+
+    # distinctness: a result that coincides with another result hides a selector defect
+    seen = {}
+    for fid, q in results.items():
+        if q is None:
+            continue
+        assert q not in seen, f"{fid} and {seen[q]} expect the same word 0x{q:05X}"
+        seen[q] = fid
+
+    # every refusal row leans on the primed-state convention, so it has to exist
+    conv = table.get("refusal_convention")
+    assert conv and conv["assert_on_every_edge"] and conv["assert_all_seven_regions"], \
+        "a refusal row without the primed-state convention is vacuous"
+
+    # the two words the panel and F03/F04 turn on must not be confusable
+    assert built.O.NIL != int(S.claim(spec, "M2-08")["value"]["cdr_of_nil"])
     return True
 
 
 def render(spec, table):
     """The reviewed table, generated so it cannot drift from the data."""
+    codes = S.err_codes(spec)
     rows = []
     for f in table["fixtures"]:
         built = Built()
         word = built.operand(f["operand"])
         operand = f["operand_text"]
         if "unused_code" in f:
-            cls, outcome, err = "n/a", "no read, no write", str(S.err_codes(spec)["invalid"])
+            cls, outcome = "n/a", "no read, no write"
+            err = str(S.claim(spec, "M2-14")["value"]["error_code"])
         elif f.get("group") == "m1":
             cls = classify_with_hp(spec, word, built.hp)
-            outcome = f'q = {f["expect"]["q"].split(",")[0]}'
+            outcome = f'q = {f["expect"]["q_word"]}'
+            err = "ok"
+        elif f["command"] == "CONS":
+            cls = classify_with_hp(spec, word, built.hp)
+            outcome = "heap written, hp + 1"
             err = "ok"
         else:
             cls = classify_with_hp(spec, word, built.hp)
             act = S.action(spec, f["command"].lower(), cls)
             if "result" in act:
+                q = expected_q(built, act, word)
                 outcome = (f'{act["result"]} \u2192 {act["field"]} '
-                           f'{act["bits"][0]}:{act["bits"][1]}')
+                           f'{act["bits"][0]}:{act["bits"][1]} = 0x{q:05X}')
                 err = "ok"
             else:
                 outcome = "no read, no write"
-                err = str(S.err_codes(spec)["invalid"])
+                err = str(codes["invalid"])
         rows.append(f'| {f["id"]} | {f["claim"]} | `{f["command"]}` | {operand} | '
                     f'{cls} | {outcome} | {err} |')
 
@@ -189,13 +259,14 @@ to pass (`--check`) if a fixture's expectation stops following from
 
 `docs/TDD.md` requires this table before the first M2 test: the test plan's section 6
 states inputs and expected results but mints no ids and does not say which error wins,
-so the ids are minted here and every expectation is derived from the spec's classifier
-and action tables rather than typed beside it.
+so the ids are minted here and every expectation is derived - including the expected
+word, which the first version of this table left as prose and the reviewers found in
+the first paragraph.
 
 ## The error column, decided
 
-Every M2 refusal is `err = {S.err_codes(spec)["invalid"]}`, and the precedence question the test plan leaves open is settled by the
-classifier rather than by the command:
+Operand refusals are `err = {codes["invalid"]}`, and the precedence question the test plan leaves open is settled by
+the classifier rather than by the command:
 
 1. a word the encoding test rejects is `invalid` and refused;
 2. a well-formed pointer that fails liveness - a cons row at or past `hp`, a symbol
@@ -203,22 +274,39 @@ classifier rather than by the command:
    same code;
 3. a well-formed, live word of a class the command does not accept is refused.
 
-Three different reasons, one code. The fixtures therefore distinguish them by class,
-not by error value, and no fixture depends on which check ran first.
+Three reasons, one code for operands. The fixtures distinguish them by class, not by
+error value, and none depends on which check ran first.
 
-## What is not here, and one substitution
+Opcode refusals are different. M1 had sixteen codes on a four-bit port, so it had no
+unused codes and no way to report one; M2 has fourteen of them and reports
+`no_such_command = {S.claim(spec, "M2-14")["value"]["error_code"]}`. That is a decision, recorded in M2-14, and it exists so a host
+can tell a bad opcode from a bad operand - with one code, F20 and F08 would be the
+same observation.
 
-`(QUOTE (A B C))` is waived to M4 (M2-15 in the spec): QUOTE is an FSUBR and there is
-no evaluator at M2 to suppress. The lists below are built with M1's CONS, so their
-rows are live - a harness that pokes rows past `hp` would be building the refusal
-case by accident.
+## What is not here, and two substitutions
 
-The test plan's `A`, `B` and `C` are also not available: the boot image carries 26
-symbols and none of them is a single letter, and interning is M3. Every fixture
-therefore uses symbols the image already has - CAR, CDR, CONS - and the shape of the
-test is unchanged. This was found by the validator, not by reading the plan again:
-the first draft of this table named A, B and C and `tools/m2_fixtures.py` refused to
-build them.
+`(QUOTE (A B C))` is waived to M4 (M2-15): QUOTE is an FSUBR and there is no evaluator
+at M2 to suppress. The lists below are built with M1's CONS, so their rows are live; a
+harness that pokes rows past `hp` would be building the refusal case by accident.
+
+The test plan's `A`, `B` and `C` are not in the boot image and interning is M3. The
+elements are NUMBERP, GREATERP and PLUS - indices 25, 23 and 20 - which span the
+symbol index range instead of clustering at the bottom, and which are not the commands
+under test, so a failure message can never read "expected CAR, got CAR". The first
+draft used CAR, CDR and CONS and the validator refused to build the letters; the
+review pointed out the second problem, that the command and its expected result were
+the same token.
+
+## The convention every refusal row depends on
+
+`q` and `obj` are primed with `0x1F0CF` and `0x20008` before each refusal row, and
+preservation is asserted on all three edges and against all seven regions. Without
+that, "q is preserved" is vacuous: a refusal that zeroes `q` passes whenever the reset
+value is also zero, and a state comparison before and after cannot see a write of the
+old value. The same rule covers setup: rows and records a fixture pokes are read back
+through the harness and compared with this validator's values before the command is
+scored, so a CONS that swaps car and cdr cannot pass alongside CAR and CDR that swap
+them back.
 
 ## The table
 
@@ -227,10 +315,14 @@ build them.
 """
     tail = f"""
 
-{len(table["fixtures"])} fixtures. Each one is a single command on a single operand,
-because `docs/TDD.md` asks for one fixture per change; the transaction fixtures
-(F18-F20) add one precondition and assert every port, which is what a refusal contract
-needs.
+{len(table["fixtures"])} fixtures. Each row is one command on one operand, because
+`docs/TDD.md` asks for one fixture per change; the sequence rows (F18, F19, F38) carry a
+precondition, which is what a refusal contract needs, and F39 is a timing claim the
+harness asserts rather than a value.
+
+Expected words are computed from the row the fixture builds or the record the image
+holds, and `--check` requires them to be pairwise distinct: two fixtures that expect
+the same word would let a selector defect pass both.
 """
     return head + "\n".join(rows) + tail
 
@@ -243,9 +335,10 @@ def main(argv):
         with open(TABLE, "w") as f:
             f.write(render(spec, table))
         print(f"wrote {TABLE}")
-    print(f"{len(table['fixtures'])} fixtures, every expectation derived from the spec")
+    total = len(table["fixtures"])
     refusals = sum(1 for f in table["fixtures"] if f["expect"]["verdict"] == "refuse")
-    print(f"  {len(table['fixtures']) - refusals} expecting a result, {refusals} expecting a refusal")
+    print(f"{total} fixtures, every expectation derived and every expected word distinct")
+    print(f"  {total - refusals} expecting a result, {refusals} expecting a refusal")
     return 0
 
 

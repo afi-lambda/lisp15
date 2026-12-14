@@ -208,7 +208,7 @@
     {
       "id": "M2-12",
       "kind": "commitment",
-      "statement": "A refused CAR or CDR asserts no read strobe and no write strobe, leaves hp and sp unchanged, preserves q and obj from the previous transaction, sets err to invalid leaving EXEC, and raises done leaving DONE. The last three are inherited from M1's behaviour on refused DEREF, which was measured; the strobes are the new part.",
+      "statement": "A refused CAR or CDR asserts no read strobe and no write strobe on any of the seven regions, leaves hp and sp unchanged, preserves q and obj from the previous transaction, sets err to its code leaving EXEC, and raises done leaving DONE. Preservation is only meaningful against a primed state: a refusal that zeroes q passes an unprimed fixture whenever the reset value is also zero, so the fixtures prime q and obj with words distinct from zero, from NIL and from the refused operand.",
       "source": "M1's refused DEREF measured at three edges; the review round asked for the contract to be stated and applied to CDR as well as CAR",
       "checked_by": "tests/test_m2.py driving one refusal per cause and asserting every enable low on all three edges",
       "value": {
@@ -234,7 +234,7 @@
     {
       "id": "M2-14",
       "kind": "decision",
-      "statement": "Codes 18 to 31 in the widened five-bit space are refused with err = invalid rather than left undefined, so the command space has no holes and the atlas can draw the empty cells with a verdict.",
+      "statement": "Codes 18 to 31 in the widened five-bit space are refused with their own error, no_such_command = 5, not with invalid = 4. The distinction is the point: with one code, a host cannot tell a bad opcode from CAR of a fixnum, and the fixture table cannot express which failure it is testing. M1 never needed this code because a four-bit port had no unused values.",
       "source": "the review round's question about the widened space",
       "revisit_at": "M3",
       "value": {
@@ -243,7 +243,9 @@
           31
         ],
         "verdict": "refuse",
-        "error": "invalid"
+        "error": "no_such_command",
+        "error_code": 5,
+        "why_not_invalid": "a host must be able to tell a bad opcode from a bad operand"
       }
     },
     {
@@ -274,7 +276,7 @@
     {
       "id": "M2-17",
       "kind": "derived",
-      "statement": "Error codes are names in this file and numbers in the machine: ok 0, heap_full 1, stack_full 2, stack_empty 3, invalid 4. Every refusal in M2 uses invalid.",
+      "statement": "Error codes are names in this file and numbers in the machine: ok 0, heap_full 1, stack_full 2, stack_empty 3, invalid 4. Those five exist in src/lisp15/m1.py and the validator asserts the mapping. M2 adds a sixth, no_such_command 5, which M1 has no constant for because a four-bit port had no unused code; it is M2-14's decision and the M2 RTL must add it.",
       "source": "src/lisp15/m1.py ERR_* constants",
       "value": {
         "codes": {
@@ -286,7 +288,10 @@
         },
         "m2_refusals_use": [
           "invalid"
-        ]
+        ],
+        "m2_adds": {
+          "no_such_command": 5
+        }
       }
     },
     {
