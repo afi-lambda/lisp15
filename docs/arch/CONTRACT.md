@@ -5,7 +5,7 @@ it, which prevents drift, but derivation proves nothing about completeness: a
 figure generated from the code cannot tell you a behaviour is missing from the
 drawing, only that the drawing matches the code.
 
-The set is a sequence of five, not an inventory of six. Each owns one coordinate
+The set is a sequence of six, not an inventory of six. Each owns one coordinate
 system or one moment, and the reader walks them in order:
 
 - **floorplan** — one scale for every region: rows vertical, bits horizontal,
@@ -37,9 +37,9 @@ and the port list, which is now a row of the floor plan rather than a box.
 | O5 | symbol record fields, index low | floorplan field ruler | `test_T_record_literal`, `figures_model.fields` decodes every boot record |
 | O6 | name entry is 16 characters and owns the length | floorplan field ruler | `test_name_store_full_width`, `test_name_store_packing`, `figures_model.fields` decodes every name |
 | O7 | frame is five 18-bit words | floorplan field ruler | `test_stk_01_frame_round_trip` |
-| O8 | the three clocks: latch, execute, capture | traces | `test_heap_05_first`, `tools/gate_sim.sh` |
+| O8 | the three clocks: latch, execute, capture, and why a read needs the third | command panel, traces | `test_heap_05_first`, `test_figures.py::test_command_panel_claims`, `tools/gate_sim.sh` |
 | O9 | every opcode and its architectural effect | command table (text) | one fixture per command, listed by the checker |
-| O10 | which error wins, and that a failure changes nothing | traces, command table | `test_cons_rejects_invalid_operands`, `test_cons_issues_no_read_strobe`, `test_heap_04_exhaustion`, `test_stk_02_overflow` |
+| O10 | which error wins, and that a failure changes nothing | command panel, traces, command table | `test_cons_rejects_invalid_operands`, `test_cons_issues_no_read_strobe`, `test_heap_04_exhaustion`, `test_stk_02_overflow` |
 | O11 | boot image composition and size, and how a symbol reaches its name | boot image panel, `M1-EXIT.md`, floorplan occupancy | `test_boot_counts`, `test_boot_matches_golden`, `figures_model.boot_rows`, `test_figures.py::test_boot_image_claims` |
 | O12 | which words are objects, and which of those may be dereferenced | wordplane (whole domain), legality (witnesses) | `test_obj_01_check_and_deref_are_different`, `figures_model.plane_claims`, `test_figures.py::test_plane_rule_is_the_rtl_rule` |
 
@@ -75,6 +75,8 @@ makes the check fail.
     .venv/bin/python tools/synth_m1.py            # the netlist the plan reads
     .venv/bin/python tools/render_floorplan.py    # asserts shapes, fills, blocks
     .venv/bin/python tools/render_wordplane.py    # asserts all 262144 verdicts
+    .venv/bin/python tools/render_bootimage.py    # decodes the image first
+    .venv/bin/python tools/render_command.py      # simulates before drawing
     .venv/bin/python tools/render_legality.py     # the same rows, as a table
     .venv/bin/python tools/render_traces.py       # simulates before drawing
     .venv/bin/python tools/check_figure_contract.py

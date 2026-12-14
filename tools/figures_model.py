@@ -213,7 +213,11 @@ def obj_kind(word):
 
 
 def describe(word):
-    """A short human decoding, used as the chip label in the boot figure."""
+    """A short human decoding, used as a chip label in the figures."""
+    try:
+        O.check(word)
+    except O.InvalidObject:
+        return f"refused 0x{word:05X}"
     kind = obj_kind(word)
     if kind == "nil":
         return "NIL"

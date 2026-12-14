@@ -14,13 +14,15 @@ table, the boot image contents, the port list — is generated text, produced by
 | `m1-floorplan.svg` | what exists, at what size, how full it is, and what it costs on the part | `tools/render_floorplan.py` |
 | `m1-wordplane.svg` | every object word, by verdict: the whole of CHECK and DEREF in one picture | `tools/render_wordplane.py` |
 | `m1-bootimage.svg` | what the 207 rows are: 26 owned blocks, one bump pointer, 26 travelling links, and one symbol expanded | `tools/render_bootimage.py` |
+| `m1-command.svg` | one command in three clocks: accepted, refused, and a read | `tools/render_command.py` |
 | `m1-legality.svg` | the same verdicts as sixteen rows you can quote | `tools/render_legality.py` |
 | `m1-traces.svg` | a successful and a refused command on the same clock ruler | `tools/render_traces.py` |
 
 Read them in that order. The floor plan gives the reader somewhere to put a
 fact; the word plane says which words may name something in it; the boot figure
-shows what is actually in it and how a name is reached; the table and the trace
-are for looking things up afterwards.
+shows what is actually in it and how a name is reached; the command panel shows
+what one clock edge does to it; the table and the trace are for looking things
+up afterwards.
 
 ## How they stay honest
 
@@ -40,8 +42,10 @@ before any figure can use them:
   every cdr must be the next row, every travelling link must land on its own
   name-list head, and the five cell counts must sum to 207, or it does not draw.
 
-`tools/render_traces.py` still simulates before drawing, and asserts every level
-it plots.
+`tools/render_command.py` and `tools/render_traces.py` simulate before drawing
+and assert every value they plot: the strobe and its address in EXEC, the
+captured object, the heap top on both lanes, the absent write on the refused
+lane, the edge on which the error lands, and the read's one-clock latency.
 
 `tests/test_figures.py` closes the last gap: it runs CHECK and DEREF on the
 machine for all sixteen witness words and requires the RTL's answers to match the
@@ -61,6 +65,7 @@ Regenerate with:
     .venv/bin/python tools/render_floorplan.py
     .venv/bin/python tools/render_wordplane.py
     .venv/bin/python tools/render_bootimage.py
+    .venv/bin/python tools/render_command.py
     .venv/bin/python tools/render_legality.py
     .venv/bin/python tools/render_traces.py
     .venv/bin/python tools/check_figure_contract.py
