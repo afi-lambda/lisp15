@@ -29,7 +29,7 @@ Tests
 
     pytest -q
 
-50 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
+52 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
 runs before every other M1 fixture. From M2 the tests are written first; see
 `docs/TDD.md`.
 
@@ -58,18 +58,19 @@ Figures
     .venv/bin/python tools/render_wordplane.py
     .venv/bin/python tools/render_bootimage.py
     .venv/bin/python tools/render_command.py
+    .venv/bin/python tools/render_atlas.py
     .venv/bin/python tools/render_legality.py
     .venv/bin/python tools/render_traces.py
     .venv/bin/python tools/check_figure_contract.py
     .venv/bin/python -m pytest tests/test_figures.py
 
-Six figures in `docs/arch/`, read in order: the floor plan (seven regions at
+Seven figures in `docs/arch/`, read in order: the floor plan (seven regions at
 one scale, filled to occupancy, with the block RAMs the netlist actually
 instantiates), the word plane (all 262144 object words coloured by CHECK and
 DEREF, where exactly one cell changes when the heap top moves), the boot image
 (207 rows as 26 owned blocks, the 26 links that travel, and CAR expanded end to
-end), one command in three clocks, the legality table as its appendix, and the
-two-command trace. Everything in them comes from
+end), one command in three clocks, all sixteen codes as footprints, the legality
+table as its appendix, and the two-command trace. Everything in them comes from
 `tools/figures_model.py`, which asserts it against the module, the boot image
 and the mapped netlist before drawing.
 

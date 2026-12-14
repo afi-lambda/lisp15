@@ -15,14 +15,15 @@ table, the boot image contents, the port list — is generated text, produced by
 | `m1-wordplane.svg` | every object word, by verdict: the whole of CHECK and DEREF in one picture | `tools/render_wordplane.py` |
 | `m1-bootimage.svg` | what the 207 rows are: 26 owned blocks, one bump pointer, 26 travelling links, and one symbol expanded | `tools/render_bootimage.py` |
 | `m1-command.svg` | one command in three clocks: accepted, refused, and a read | `tools/render_command.py` |
+| `m1-commands.svg` | all sixteen codes at once: which region each strobes, what it captures, what it raises | `tools/render_atlas.py` |
 | `m1-legality.svg` | the same verdicts as sixteen rows you can quote | `tools/render_legality.py` |
 | `m1-traces.svg` | a successful and a refused command on the same clock ruler | `tools/render_traces.py` |
 
 Read them in that order. The floor plan gives the reader somewhere to put a
 fact; the word plane says which words may name something in it; the boot figure
 shows what is actually in it and how a name is reached; the command panel shows
-what one clock edge does to it; the table and the trace are for looking things
-up afterwards.
+what one clock edge does to one command; the atlas puts all sixteen side by side;
+the table and the trace are for looking things up afterwards.
 
 ## How they stay honest
 
@@ -40,7 +41,11 @@ before any figure can use them:
   the four totals are the expected ones and exactly one word changes verdict;
 - the boot figure decodes the image itself: block boundaries must tile 0..206,
   every cdr must be the next row, every travelling link must land on its own
-  name-list head, and the five cell counts must sum to 207, or it does not draw.
+  name-list head, and the five cell counts must sum to 207, or it does not draw;
+- the atlas is a simulator sweep, not a copy of the command table: it runs the
+  sixteen codes over seven operand contexts and asserts that each one strobes the
+  region its own name promises, that DEREF reads both pointer regions and that
+  NOP touches nothing.
 
 `tools/render_command.py` and `tools/render_traces.py` simulate before drawing
 and assert every value they plot: the strobe and its address in EXEC, the
@@ -66,6 +71,7 @@ Regenerate with:
     .venv/bin/python tools/render_wordplane.py
     .venv/bin/python tools/render_bootimage.py
     .venv/bin/python tools/render_command.py
+    .venv/bin/python tools/render_atlas.py
     .venv/bin/python tools/render_legality.py
     .venv/bin/python tools/render_traces.py
     .venv/bin/python tools/check_figure_contract.py

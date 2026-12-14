@@ -321,3 +321,121 @@ def cutaway(name="CAR"):
         2 + 2 * owner["props"]), chain[0]["row"]
     return {"owner": owner, "entry": entry, "record": record, "chars": chars,
             "cells": cells, "chain": chain, "data": data}
+
+
+# ------------------------------------------------------------ command atlas
+
+ERR_NAMES = {0: "OK", 1: "HEAP_FULL", 2: "STACK_FULL", 3: "STACK_EMPTY",
+             4: "INVALID"}
+REGIONS = ("heap", "stack", "syms", "names", "ucode", "rbuf", "pbuf")
+
+
+def command_sweep():
+    """What each command actually does: strobes, captures, pointer moves, errors.
+
+    Sixteen commands are run over seven operand contexts. Strobes are read from
+    the machine in EXEC, captures and pointer moves after DONE, and the error set
+    is whatever the contexts produced - so "can raise INVALID" is a measurement,
+    not a quotation from the table.
+
+    The full-heap and full-stack contexts force hp and sp to their limits instead
+    of filling them: the harness already tests that the limits are reachable
+    (test_heap_04_exhaustion, test_stk_02_overflow), and filling 3889 rows to
+    re-prove it here would cost seconds per figure.
+    """
+    from amaranth.sim import Simulator
+    from lisp15 import m1 as M
+
+    sentinel_q = (1 << 144) - 1
+    contexts = [
+        ("cons", dict(a=0x10001, b=O.NIL), None),
+        ("symbol", dict(a=0x20008, b=O.NIL), None),
+        ("invalid", dict(a=0x1F0CF, b=O.NIL), None),
+        ("bad b", dict(a=0x10001, b=0x1F0CF), None),
+        ("heap full", dict(a=0x10001, b=O.NIL, hp=4096), None),
+        ("stack full", dict(a=0x10001, b=O.NIL, sp=512), 5),
+        ("stack empty", dict(a=0x10001, b=O.NIL, sp=0), 6),
+    ]
+    cmds = {k[4:]: v for k, v in vars(M).items()
+            if k.startswith("CMD_") and isinstance(v, int)}
+    out = {name: {"reads": set(), "writes": set(), "q": False, "obj": False,
+                  "hp": set(), "sp": set(), "errors": set()}
+           for name in cmds}
+
+    for _ctx, forced, first in contexts:
+        img = boot.build_boot()
+        dut = M.M1(img)
+        sim = Simulator(dut)
+        sim.add_clock(1e-6)
+        order = ([first] if first is not None else []) + [
+            c for c in sorted(cmds.values()) if c != first]
+
+        async def bench(ctx):
+            ctx.set(dut.start, 0)
+            for code in order:
+                name = next(n for n, c in cmds.items() if c == code)
+                rec = out[name]
+                ctx.set(dut.cmd, code)
+                ctx.set(dut.a, forced.get("a", 0x10001))
+                ctx.set(dut.b, forced.get("b", O.NIL))
+                ctx.set(dut.din, 0)
+                ctx.set(dut.q, sentinel_q)
+                ctx.set(dut.obj, 0)
+                if "hp" in forced:
+                    ctx.set(dut.hp, forced["hp"])
+                if "sp" in forced:
+                    ctx.set(dut.sp, forced["sp"])
+                await ctx.tick()
+                hp0, sp0 = ctx.get(dut.hp), ctx.get(dut.sp)
+                ctx.set(dut.start, 1)
+                await ctx.tick()
+                ctx.set(dut.start, 0)
+                # EXEC: the strobes for this command
+                for region in REGIONS:
+                    reg = getattr(dut, region)
+                    if ctx.get(reg.r_en):
+                        rec["reads"].add(region)
+                    if hasattr(reg, "w_en") and ctx.get(reg.w_en):
+                        rec["writes"].add(region)
+                await ctx.tick()          # err latched
+                rec["errors"].add(ERR_NAMES[ctx.get(dut.err)])
+                await ctx.tick()          # capture
+                if ctx.get(dut.q) != sentinel_q:
+                    rec["q"] = True
+                if ctx.get(dut.obj):
+                    rec["obj"] = True
+                rec["hp"].add(ctx.get(dut.hp) - hp0)
+                rec["sp"].add(ctx.get(dut.sp) - sp0)
+                await ctx.tick()
+
+        sim.add_testbench(bench)
+        sim.run()
+
+    # the region a command's own name promises is the region it strobes
+    promised = {
+        "READ_HEAP": "heap", "READ_SYM": "syms", "READ_NAME": "names",
+        "READ_UCODE": "ucode", "READ_RBUF": "rbuf", "READ_PBUF": "pbuf",
+        "READ_STACK": "stack",
+    }
+    for name, region in promised.items():
+        assert out[name]["reads"] == {region}, (name, out[name]["reads"])
+        assert not out[name]["writes"], name
+    assert out["PUSH"]["writes"] == {"stack"}
+    assert out["CONS"]["writes"] == {"heap"}
+    assert not out["NOP"]["reads"] and not out["NOP"]["writes"]
+    assert out["DEREF"]["reads"] == {"heap", "syms"}, out["DEREF"]["reads"]
+
+    for name, rec in out.items():
+        rec["moves_hp"] = any(d for d in rec["hp"])
+        rec["moves_sp"] = any(d for d in rec["sp"])
+        rec["errors"].discard("OK")
+        assert rec["hp"] <= {0, 1}, (name, rec["hp"])
+        assert rec["sp"] <= {0, 1, -1}, (name, rec["sp"])
+    return out
+
+
+def commands():
+    """Code -> name, in code order, from the module itself."""
+    from lisp15 import m1 as M
+    return sorted(((v, k[4:]) for k, v in vars(M).items()
+                   if k.startswith("CMD_") and isinstance(v, int)))

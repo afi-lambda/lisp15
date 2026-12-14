@@ -255,3 +255,42 @@ def test_command_panel_prints_derived_values():
     for needle in ("0x100CF", "hp 207 \u2192 208", "hp 207 \u2192 207", "err 4",
                    "address 206", "0x1F0CF", "q = 0x80000000F"):
         assert needle in text, needle
+
+
+# ------------------------------------------------------------ command atlas
+
+def test_command_sweep_claims():
+    """FIG-11 - the atlas is a measurement, and it comes out as the module says
+    Claims: two commands write, nine read, DEREF reads both pointer regions, five decide without memory, and the error sets are the ones the guards imply
+    """
+    sweep = F.command_sweep()
+    assert sorted(n for n, r in sweep.items() if r["writes"]) == ["CONS", "PUSH"]
+    assert len([n for n, r in sweep.items() if r["reads"]]) == 9
+    assert sweep["DEREF"]["reads"] == {"heap", "syms"}
+    assert sweep["POP"]["reads"] == {"stack"}
+    for name in ("CHECK", "ATOM", "NULL", "EQ"):
+        assert not sweep[name]["reads"] and not sweep[name]["writes"]
+        assert sweep[name]["q"] and sweep[name]["errors"] == {"INVALID"}
+    assert sweep["NOP"]["errors"] == set()
+    assert sweep["CONS"]["errors"] == {"HEAP_FULL", "INVALID"}
+    assert sweep["PUSH"]["errors"] == {"STACK_FULL"}
+    assert sweep["POP"]["errors"] == {"STACK_EMPTY"}
+    assert sweep["CONS"]["obj"] and sweep["CONS"]["moves_hp"]
+    assert sweep["PUSH"]["moves_sp"] and sweep["POP"]["moves_sp"]
+
+
+def test_atlas_prints_the_sweep():
+    """FIG-12 - every cell is on the page, and the counts are the measured ones
+    Claims: all sixteen names appear, the derived band counts appear, and no cell claims a region the sweep did not observe
+    """
+    text = svg("m1-commands.svg")
+    sweep = F.command_sweep()
+    for _code, name in F.commands():
+        assert name in text, name
+    n_read = sum(1 for r in sweep.values() if r["reads"])
+    n_write = sum(1 for r in sweep.values() if r["writes"])
+    assert f"{n_read} read" in text
+    assert f"{n_write} write" in text
+    for err in ("Heap Full", "Stack Full", "Stack Empty", "Invalid"):
+        assert err in text, err
+    assert text.count("<rect") >= 16 * 8        # one cell box and seven regions each
