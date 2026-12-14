@@ -83,6 +83,25 @@ def check_derived(spec):
     O.check(at_top)
     assert not O.is_live(at_top, img.hp)
     assert O.is_live(O.cons(img.hp - 1), img.hp)
+    v = claim(spec, "M2-07")["value"]
+    assert v["symbol_limit"] == O.SYMBOL_LIMIT == 26
+    assert v["function_live"] is False
+    fn = O.function(3)
+    O.check(fn)                                 # a well-formed function word
+    assert not O.is_live(fn, img.hp), "M1 has no function table, so no function is live"
+    assert O.is_live(O.symbol(v["symbol_limit"] - 1), img.hp)
+    assert not O.is_live(O.symbol(v["symbol_limit"]), img.hp)
+    assert not O.is_live(O.function(O.FUNCTION_LIMIT - 1), img.hp)
+    assert not v["merged_with_check"]
+
+    # M2-14: capacity is not reachability, in the symbol region as in the heap.
+    v = claim(spec, "M2-14")["value"]
+    assert v["slots"] == O.SYMBOL_SLOTS and v["live"] == len(img.symbols)
+    assert v["unreachable"] == [v["live"], v["slots"]]
+    slot = O.symbol(v["live"])                 # slot 26, the first beyond the interned set
+    O.check(slot)                              # a well-formed encoding
+    assert not O.is_live(slot, img.hp), "an unreachable slot must not dereference"
+    assert v["encodes_fine"] and not v["dereference"]
 
     # M2-08: NIL is symbol 0 and its record's plist is already the boot image's.
     v = claim(spec, "M2-08")["value"]

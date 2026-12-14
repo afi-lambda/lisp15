@@ -104,7 +104,7 @@
     {
       "id": "M2-06",
       "kind": "decided",
-      "statement": "CDR accepts a live cons, an interned symbol and NIL, and refuses fixnums, characters, functions, invalid words and dead pointers. Refusing a function is a decision: FUNCTION shares tag 10 with SYMBOL, but M2 has no function table to read, so a function operand has no record to return.",
+      "statement": "CDR accepts a live cons, an interned symbol and NIL, and refuses fixnums, characters, functions, invalid words and dead pointers. The function refusal is not a free choice: is_live() already refuses every function word, so CDR inherits it. What M2 decides is only that CDR does not grow a special case to read a function as if it had a record.",
       "source": "lisp15-fpga-language-specification.md 4.1 - CDR of an integer signals an invalid-operand error",
       "revisit_at": "M5",
       "value": {
@@ -127,11 +127,13 @@
     {
       "id": "M2-07",
       "kind": "derived",
-      "statement": "Refusal is decided by liveness, not by the encoding test: a cons operand must also satisfy row < hp, and a symbol operand must be one of the interned records. CHECK answers the encoding question alone, and M2 does not merge the two.",
+      "statement": "Refusal is decided by liveness, not by the encoding test: a cons operand must satisfy row < hp, and a symbol operand must satisfy index < SYMBOL_LIMIT, which is the interned count of 26 and not the region capacity of 512. A function word is never live at M1: is_live() refuses every operand with bit 15 set, because there is no function table. CHECK answers the encoding question alone, and M2 does not merge the two.",
       "source": "src/lisp15/objects.py (check vs is_live), docs/m1/M1-EXIT.md",
       "value": {
         "cons_rule": "row < hp",
-        "symbol_rule": "index < interned",
+        "symbol_rule": "index < SYMBOL_LIMIT",
+        "symbol_limit": 26,
+        "function_live": false,
         "merged_with_check": false
       }
     },
@@ -228,6 +230,22 @@
           "arithmetic": "M8",
           "gc": "M9"
         }
+      }
+    },
+    {
+      "id": "M2-14",
+      "kind": "derived",
+      "statement": "The symbol region has 512 slots and only 26 are live: liveness stops at the interned count, so slots 26 to 511 are well-formed encodings that no dereference can reach. The asymmetry is deliberate and worth drawing, because it is the same distinction as the heap's dead-but-well-formed rows: capacity is not the same thing as reachability.",
+      "source": "src/lisp15/objects.py (SYMBOL_SLOTS 512 vs SYMBOL_LIMIT 26, is_live)",
+      "value": {
+        "slots": 512,
+        "live": 26,
+        "unreachable": [
+          26,
+          512
+        ],
+        "encodes_fine": true,
+        "dereference": false
       }
     }
   ],
