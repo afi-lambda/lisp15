@@ -24,12 +24,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 
 PANELS = ("render_floorplan", "render_wordplane", "render_bootimage", "render_command",
-          "render_atlas", "render_legality", "render_traces")
+          "render_atlas", "render_legality", "render_traces", "render_m2")
 
-# the seven panels of this milestone: the atlas writes m1-commands.svg, the command panel
-# writes m1-command.svg
+# every panel the tree carries: seven for M1, whose atlas writes m1-commands.svg and whose
+# command panel writes m1-command.svg, and the M2 dispatch panel. A panel that is drawn but
+# not compared here would be the one that drifts.
 EXPECTED = ("m1-floorplan.svg", "m1-wordplane.svg", "m1-bootimage.svg",
-            "m1-command.svg", "m1-commands.svg", "m1-legality.svg", "m1-traces.svg")
+            "m1-command.svg", "m1-commands.svg", "m1-legality.svg", "m1-traces.svg",
+            "m2-dispatch.svg")
 
 
 def snapshot():
@@ -79,6 +81,15 @@ def main():
         build = subprocess.run([sys.executable, os.path.join(HERE, "synth_m1.py")],
                                capture_output=True, text=True, cwd=ROOT, env=env)
         assert build.returncode == 0, ("synth_m1", build.stderr[-800:])
+
+    # the M2 panel counts M2's block RAMs from its own synth log and refuses to draw without
+    # one, so the same rule applies: build it here rather than requiring a particular order
+    m2_log = os.path.join(ROOT, "build", "m2_synth.log")
+    if not os.path.exists(m2_log):
+        env = dict(os.environ, PYTHONPATH=os.path.join(ROOT, "src"))
+        build = subprocess.run([sys.executable, os.path.join(HERE, "synth_m2.py")],
+                               capture_output=True, text=True, cwd=ROOT, env=env)
+        assert build.returncode == 0, ("synth_m2", build.stderr[-800:])
 
     reference = {}
     for name in EXPECTED:
