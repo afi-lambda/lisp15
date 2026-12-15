@@ -51,6 +51,11 @@ class Built:
         self.O = O
         self.img = boot.build_boot()
         self.hp = self.img.hp
+        # rows the model expects a CONS to create at run time: the image must keep its
+        # heap top below them, or the machine's CONS would allocate somewhere else than
+        # the model predicted, which is how the F47 mismatch happened
+        self.boot_hp = self.img.hp
+        self.machine_rows = set()
         self.rows = {}
         self.made_records = {}
         self.names = {name: i for i, name in enumerate(self.img.symbols)}
@@ -60,10 +65,19 @@ class Built:
             raise KeyError(f"no symbol {name} in the boot image")
         return self.O.symbol(self.names[name])
 
-    def cons(self, car, cdr):
+    def cons(self, car, cdr, machine=False):
+        """A row the model expects to exist.
+
+        `machine=True` means a CONS the runner will issue creates it: the expected row is
+        recorded, but the image's heap top stays below it so the machine allocates there.
+        """
         row = self.hp
         self.rows[row] = (car, cdr)
         self.hp += 1
+        if machine:
+            self.machine_rows.add(row)
+        else:
+            self.boot_hp = max(self.boot_hp, self.hp)
         return self.O.cons(row)
 
     def record(self, index):
@@ -99,7 +113,7 @@ class Built:
         if kind == "built_list":
             head = O.NIL
             for name in reversed(spec["elements"]):
-                head = self.cons(self.symbol(name), head)
+                head = self.cons(self.symbol(name), head, machine=True)
             if spec.get("take", "head") == "head":
                 return head
             return O.cons(self.hp - len(spec["elements"]))
@@ -117,6 +131,9 @@ class Built:
                 self.hp += 1
             self.rows[row] = (int(spec["car"], 16), int(spec["cdr"], 16))
             self.hp = row + 1
+            # these rows are in the image, not created by a CONS, so the boot heap top
+            # has to cover them or the machine sees row `row` as beyond the frontier
+            self.boot_hp = max(self.boot_hp, self.hp)
             return O.cons(row)
         if kind == "made_record":
             index = spec["index"]
@@ -127,19 +144,21 @@ class Built:
 
 
     def image(self):
-        """The boot image the machine should be given, with this model's rows in it."""
+        """The boot image the machine should be given, with this model's rows in it.
+
+        Rows in `machine_rows` are deliberately left zero: a CONS is supposed to create
+        them, and if it does not, the fixture fails instead of reading a preloaded row.
+        """
         img = boot_image()
-        while len(img.heap) < self.hp:
+        while len(img.heap) <= self.hp:
             img.heap.append(0)
         for row, (car, cdr) in self.rows.items():
-            img.heap[row] = self.O.make_cell(car, cdr) if row >= len(img.heap) or \
-                img.heap[row] == 0 else img.heap[row]
-        for row, (car, cdr) in self.rows.items():
-            if row >= img.hp:
-                img.heap[row] = self.O.make_cell(car, cdr)
+            if row in self.machine_rows:
+                continue
+            img.heap[row] = self.O.make_cell(car, cdr)
         for index, record in self.made_records.items():
             img.records[index] = record
-        img.hp = self.hp
+        img.hp = self.boot_hp
         self.img = img
         return img
 
@@ -149,6 +168,24 @@ def boot_image():
     return boot.build_boot()
 
 
+FIELDS = {"car": (17, 0), "cdr": (35, 18), "plist": (26, 9)}
+
+
+def slices_agree(spec):
+    """Every action's slice must be the one the field actually occupies.
+
+    Without this the drawing could state 34:17 while every fixture tested 35:18: the
+    oracle picks the field by name, so the interval was decoration until it was checked.
+    """
+    for command in ("car", "cdr"):
+        for cls, act in spec["actions"][command].items():
+            if "result" not in act:
+                continue
+            want = FIELDS[act["field"]]
+            assert tuple(act["bits"]) == want, (command, cls, act["bits"], want)
+    return True
+
+
 def classify_with_hp(spec, word, hp):
     state = S.state_of(spec)
     state["$hp"] = hp
@@ -156,13 +193,22 @@ def classify_with_hp(spec, word, hp):
 
 
 def expected_q(built, act, word):
-    """The word the command must return, read out of the structure it will read."""
+    """The word the command must return, read out of the structure it will read.
+
+    The slice is applied for every region, the heap included. Selecting the field by
+    name and ignoring the interval left the drawing free to state a slice the
+    simulation never tested - 34:17 instead of 35:18 would pass every check and appear
+    on the panel.
+    """
     hi, lo = act["bits"]
     mask = (1 << (hi - lo + 1)) - 1
     if act["result"] == "heap":
+        # the model keeps car and cdr as separate 18-bit words, so the field word is
+        # already extracted; the slice is checked against the field's real position by
+        # slices_agree() rather than applied twice here
         row = built.O.index_of(word)
         car, cdr = built.rows[row]
-        return (cdr if act["field"] == "cdr" else car)
+        return (cdr if act["field"] == "cdr" else car) & mask
     return (built.record(built.O.index_of(word)) >> lo) & mask
 
 
@@ -196,7 +242,7 @@ def check(spec, table):
             results[f["id"]] = None
             continue
 
-        if f.get("group") == "m1":
+        if f["command"] in PREDICATES:
             # M1's predicates are not in the action table, so their expectation is
             # computed from the same helpers the machine's RTL uses and compared - the
             # first version accepted either T or NIL, which would have passed with the
@@ -261,6 +307,8 @@ def check(spec, table):
         assert q not in seen, f"{fid} and {seen[q]} expect the same word 0x{q:05X}"
         seen[q] = fid
 
+    slices_agree(spec)
+
     # prose and data must name the same symbols, which is how F25's stale text was
     # found: the table said NUMBERP twice while the recipe said NUMBERP and CAR
     import re as _re
@@ -298,7 +346,7 @@ def render(spec, table):
         if "unused_code" in f:
             cls, outcome = "n/a", "no read, no write"
             err = str(S.claim(spec, "M2-14")["value"]["error_code"])
-        elif f.get("group") == "m1":
+        elif f["command"] in PREDICATES:
             cls = classify_with_hp(spec, word, built.hp)
             outcome = f'q = {f["expect"]["q_word"]}'
             err = "ok"

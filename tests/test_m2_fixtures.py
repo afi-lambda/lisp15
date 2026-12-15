@@ -64,9 +64,12 @@ def test_m2_fixtures_use_operands_m2_can_build():
             if recipe and recipe.get("kind") == "built_list":
                 assert not {"CAR", "CDR"} & set(recipe["elements"]), f["id"]
 
-    # every result fixture either reads a region or is one of M1's predicates
+    # every result fixture either reads a region or is one of the predicates, which
+    # answer from the bits: the group column says which milestone ran them, not what
+    # they do, so the test asks the command rather than the group
     for f in table["fixtures"]:
-        if f["expect"]["verdict"] == "result" and f.get("group") != "m1":
+        if f["expect"]["verdict"] == "result" and f["command"] not in ("ATOM", "EQ",
+                                                                       "NULL", "CHECK"):
             assert f["expect"]["reads"], f["id"]
 
 

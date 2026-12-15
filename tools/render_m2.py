@@ -194,11 +194,19 @@ def main(argv):
     S.check_derived(spec)
 
     # The panel's banner says "built in simulation". That is a claim about a run, so the
-    # run happens here: the same runner the tests use, over the same 47 fixtures. A stub
-    # with the right widths and command inventory cannot get past this line.
+    # run happens here: the same model check and the same runner the tests use. A stub
+    # with the right widths and command inventory cannot get past the runner, and a slice
+    # or refusal code the table would reject cannot get past the check.
+    import json
+
+    import m2_fixtures
     import m2_run
 
-    ran = m2_run.run_all(spec)
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs",
+                           "m2", "m2-fixtures.json")) as f:
+        table = json.load(f)
+    m2_fixtures.check(spec, table)
+    ran = m2_run.run_all(spec, table)
     assert len(ran) == 47, len(ran)
 
     counts = stats["counts"]

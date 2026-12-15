@@ -45,7 +45,9 @@ def test_f01_car_of_a_built_list():
     assert out[3]["edges"][2]["q"] == O.make_cell(words[2], O.NIL)
     assert out[4]["edges"][2]["q"] == O.make_cell(words[1], O.cons(r0))
     assert out[5]["edges"][2]["q"] == O.make_cell(words[0], O.cons(r1))
-    R.check_result(out[6], "heap", r2, words[0], before={"hp": r2 + 1, "sp": 0, "err": 0})
+    R.check_result(out[6], "heap", r2, words[0],
+                   before={"hp": r2 + 1, "sp": 0, "err": 0, "q": R.PRIME_Q,
+                           "obj": R.PRIME_OBJ})
 
 
 def test_m2_fixture_table():

@@ -1179,7 +1179,7 @@
     {
       "id": "M2-F43",
       "claim": "M2-18",
-      "group": "m1",
+      "group": "m2",
       "title": "EQ on two conses with equal contents but different pointers",
       "command": "EQ",
       "class": "live_cons",

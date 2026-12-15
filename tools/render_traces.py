@@ -39,8 +39,11 @@ BLUE, ORANGE, GREY, INK = "#2563eb", "#c2410c", "#94a3b8", "#1f2933"
 # when that edge had already entered DONE, and put "capture" on the cycle after the
 # capture. The state code is 0 IDLE, 1 EXEC, 2 DONE.
 STATES = {0: "IDLE", 1: "EXEC", 2: "DONE"}
+# The completion event is named by the output that actually moves. Both lanes here run
+# CONS, which writes obj and hp and never touches q, so the label says "captured" only
+# for the value the command returns in q - a read - and names the object for CONS.
 PHASES = ("IDLE  request", "IDLE  quiet before start", "EXEC  strobes live",
-          "DONE  err latched, not yet captured", "IDLE  q captured, done rises",
+          "DONE  err latched, not yet captured", "IDLE  obj, hp captured, done rises",
           "IDLE  quiet")
 EXPECT_STATES = ("IDLE", "IDLE", "EXEC", "DONE", "IDLE", "IDLE")
 X0, X1 = 250, 1160
@@ -210,6 +213,8 @@ def main():
         if i:
             b.append(d.line(cx, 114, cx, 790, "#e2e8f0", 1, marker=False))
 
+    # both lanes run CONS, so the completion writes obj and hp, not q: the label names
+    # the output that actually moves, and the two lanes say it differently
     lane(b, 130, "CONS  NIL, NIL", "0x20000, 0x20000   \u2192   obj 0x100CF, hp 207 "
                                    "\u2192 208", ok[:6], True)
     b.append(d.line(40, 430, 1180, 430, "#cbd5e1", 1, marker=False))

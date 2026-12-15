@@ -116,10 +116,11 @@ def check_result(txn, region, addr, want_q, before):
     assert strobes(edges[0]) == {(region, "r_en")}, (region, strobes(edges[0]))
     assert edges[0][region]["r_addr"] == addr, (region, edges[0][region]["r_addr"], addr)
     assert strobes(edges[1]) == set() and strobes(edges[2]) == set(), "a read lasts one edge"
-    assert edges[0]["q"] == PRIME_Q and edges[1]["q"] == PRIME_Q, \
-        "q moved before the capture edge"
+    assert edges[0]["q"] == before["q"] and edges[1]["q"] == before["q"], \
+        ("q moved before the capture edge", hex(edges[0]["q"]), hex(before["q"]))
     assert edges[2]["q"] == want_q, (hex(edges[2]["q"]), hex(want_q))
-    assert all(e["obj"] == PRIME_OBJ for e in edges), "obj moved"
+    assert all(e["obj"] == before.get("obj", PRIME_OBJ) for e in edges), \
+        ("obj moved", [hex(e["obj"]) for e in edges], hex(before.get("obj", 0)))
     assert edges[2]["hp"] == before["hp"], (edges[2]["hp"], before["hp"])
     assert edges[2]["sp"] == before["sp"], (edges[2]["sp"], before["sp"])
 
@@ -136,8 +137,9 @@ def check_refusal(txn, code, before):
     assert idle["err"] == before["err"], (idle["err"], before["err"])
     assert [e["err"] for e in edges] == [0, code, code], [e["err"] for e in edges]
     for edge in edges:
-        assert edge["q"] == PRIME_Q, hex(edge["q"])
-        assert edge["obj"] == PRIME_OBJ, hex(edge["obj"])
+        assert edge["q"] == before["q"], (hex(edge["q"]), hex(before["q"]))
+        assert edge["obj"] == before.get("obj", PRIME_OBJ), \
+            (hex(edge["obj"]), hex(before.get("obj", 0)))
         assert edge["hp"] == before["hp"] and edge["sp"] == before["sp"], \
             (edge["hp"], edge["sp"], before)
 
@@ -157,25 +159,39 @@ def check_cons(txn, before, a, b):
 
 
 def state_of(edges):
+    """The state one transaction leaves, in the form every checker reads."""
     last = edges[-1]
-    return {"hp": last["hp"], "sp": last["sp"], "err": last["err"]}
+    return {"hp": last["hp"], "sp": last["sp"], "err": last["err"],
+            "q": last["q"], "obj": last["obj"]}
 
 
 def build(fx, spec):
-    """The model's image, the steps that make the fixture's setup, and its operand."""
+    """The model's image, the CONS steps that make the lists, and the two operands.
+
+    A list is chained, not sprayed: the cdr of each CONS is the row the previous CONS
+    built, so the machine ends up with the list the model predicted. Submitting each
+    element with b=NIL (the previous version) built a column of one-element pairs and
+    then scored a pointer into the model's imagination.
+    """
     built = F.Built()
-    recipe = fx["operand"]
     steps = []
 
-    word = built.operand(recipe)
-    if recipe["kind"] == "built_list":
-        # the list is made by the machine's own CONS, so the rows are allocated by it
-        steps = [{"cmd": M1.CMD_CONS, "a": built.symbol(name), "b": O.NIL}
-                 for name in reversed(recipe["elements"])]
-    other = built.operand(fx["operand_b"], word) if fx.get("operand_b") else O.NIL
-    if fx.get("operand_b", {}).get("kind") == "built_list":
-        steps += [{"cmd": M1.CMD_CONS, "a": built.symbol(name), "b": O.NIL}
-                  for name in reversed(fx["operand_b"]["elements"])]
+    def make(recipe, bound=None):
+        if recipe.get("kind") == "same_as" or recipe.get("same_as"):
+            return bound
+        if recipe.get("kind") != "built_list":
+            return built.operand(recipe)
+        rows = []
+        acc = O.NIL
+        for name in reversed(recipe["elements"]):
+            word = built.symbol(name)
+            steps.append({"cmd": M1.CMD_CONS, "a": word, "b": acc})
+            acc = built.cons(word, acc, machine=True)
+            rows.append(O.index_of(acc))
+        return O.cons(rows[-1] if recipe.get("take", "head") == "head" else rows[0])
+
+    word = make(fx["operand"])
+    other = make(fx["operand_b"], word) if fx.get("operand_b") else O.NIL
     return built, steps, word, other
 
 
@@ -196,8 +212,11 @@ def run_fixture(fx, spec, codes):
         extra = [{"cmd": CDR, "a": O.integer(7)}]
     machine = Machine(built.image())
     steps = list(setup) + list(extra)
-    steps.append({"cmd": dict(M1.M2.COMMANDS)[fx["command"]], "a": word, "b": other,
-                  "q": PRIME_Q, "obj": PRIME_OBJ})
+    steps.append({"cmd": dict(M1.M2.COMMANDS)[fx["command"]], "a": word, "b": other})
+    # the prime is set before the first transaction and never again, so a refusal is
+    # measured against the result the previous command really left in q
+    steps[0].setdefault("q", PRIME_Q)
+    steps[0].setdefault("obj", PRIME_OBJ)
     out = machine.run(steps)
     credited = []
     if out:
@@ -209,8 +228,13 @@ def run_fixture(fx, spec, codes):
         assert out[setup_edges - 1]["edges"][2]["err"] == 0, "the setup CAR failed"
         assert out[setup_edges - 1]["edges"][2]["q"] == built.rows[built.hp - 1][0]
     if fx["id"] == "M2-F19":
-        assert out[-2]["edges"][2]["hp"] == built.hp + 1, "the setup CONS did not move hp"
-        assert out[-1]["edges"][2]["sp"] == 1, "the setup PUSH did not move sp"
+        cons_txn, push_txn = out[0], out[1]
+        assert cons_txn["edges"][2]["err"] == 0, "the setup CONS failed"
+        assert cons_txn["edges"][2]["hp"] == built.hp + 1, "the setup CONS did not move hp"
+        assert strobes(cons_txn["edges"][0]) == {("heap", "w_en")}
+        assert push_txn["edges"][2]["err"] == 0, "the setup PUSH failed"
+        assert push_txn["edges"][2]["sp"] == 1, "the setup PUSH did not move sp"
+        assert strobes(push_txn["edges"][0]) == {("stack", "w_en")}
     if fx["id"] == "M2-F38":
         assert out[-2]["edges"][2]["err"] == codes["invalid"], "the refusal did not refuse"
     if fx["id"] == "M2-F43":
@@ -224,8 +248,33 @@ def run_fixture(fx, spec, codes):
     txn = out[-1]
     before = state_of(out[-2]["edges"]) if len(out) > 1 else {"hp": built.hp, "sp": 0,
                                                               "err": 0}
+    before["q"] = out[-2]["edges"][2]["q"] if len(out) > 1 else PRIME_Q
+    before["obj"] = out[-2]["edges"][2]["obj"] if len(out) > 1 else PRIME_OBJ
     if fx["command"] == "CONS":
         check_cons(txn, before, word, other)
+        return fx["id"]
+
+    if fx["command"] in ("ATOM", "EQ", "NULL", "CHECK"):
+        # a predicate has no action table: its answer comes from the classifier's own
+        # helpers, and it still goes through the same transaction check
+        if fx["command"] == "ATOM":
+            want = O.t() if not O.is_cons(word) else O.nil()
+        elif fx["command"] == "NULL":
+            want = O.t() if word == O.NIL else O.nil()
+        elif fx["command"] == "EQ":
+            want = O.t() if O.eq(word, other) else O.nil()
+        else:
+            raise AssertionError(f"{fx['id']}: CHECK has no expectation model")
+        idle, edges = txn["idle"], txn["edges"]
+        assert strobes(idle) == set() and all(strobes(e) == set() for e in edges), \
+            (fx["id"], "a predicate strobed a region")
+        assert [e["done"] for e in edges] == [0, 0, 1], fx["id"]
+        assert idle["err"] == before["err"] and [e["err"] for e in edges] == [0, 0, 0], \
+            (fx["id"], [e["err"] for e in edges])
+        assert edges[0]["q"] == before["q"] and edges[1]["q"] == before["q"], fx["id"]
+        assert edges[2]["q"] == want, (fx["id"], hex(edges[2]["q"]), hex(want))
+        assert all(e["obj"] == before["obj"] for e in edges), fx["id"]
+        assert edges[2]["hp"] == before["hp"] and edges[2]["sp"] == before["sp"], fx["id"]
         return fx["id"]
 
     cls = F.classify_with_hp(spec, word, before["hp"])
@@ -249,54 +298,33 @@ def run_all(spec=None, table=None):
              "no_such": F.S.claim(spec, "M2-14")["value"]["error_code"]}
     ran = []
     for fx in table["fixtures"]:
-        if fx.get("group") == "m1" or "unused_code" in fx or fx["id"] == "M2-F01":
-            continue
+        if "unused_code" in fx:
+            continue                     # the sweep below, which needs its own script
         ran.append(run_fixture(fx, spec, codes))
 
     # the opcode sweep: after a CONS, so the pointers are not at their reset values and a
     # refusal that restored them to reset would be visible
+    sweep = [fx for fx in table["fixtures"] if fx.get("id") == "M2-F20"][0]
+    codes_list = sweep["unused_code"]
     built = F.Built()
-    built.operand({"kind": "made_row", "car": "0x20015", "cdr": "0x20000"})
-    live = O.cons(built.hp - 1)
+    live = built.operand(sweep["operand"])          # a list, made by CONS below
     machine = Machine(built.image())
-    steps = [{"cmd": M1.CMD_CONS, "a": built.symbol("NUMBERP"), "b": O.NIL}]
-    steps += [{"cmd": c, "a": live, "b": O.NIL, "q": PRIME_Q, "obj": PRIME_OBJ}
-              for c in range(18, 32)]
+    steps = [{"cmd": M1.CMD_CONS, "a": built.symbol("NUMBERP"), "b": O.NIL,
+              "q": PRIME_Q, "obj": PRIME_OBJ}]
+    steps += [{"cmd": c, "a": live, "b": O.NIL} for c in codes_list]
     out = machine.run(steps)
-    after = state_of(out[0]["edges"])
+    # the operand is live only if the setup CONS succeeded and moved hp over its row
+    setup = out[0]["edges"]
+    assert setup[2]["err"] == 0 and setup[2]["hp"] == built.hp, "the sweep's setup CONS failed"
+    after = state_of(setup)
     for txn in out[1:]:
         check_refusal(txn, codes["no_such"], after)
+        assert txn["edges"][2]["hp"] == setup[2]["hp"], "a refused code moved hp"
         after = state_of(txn["edges"])
     ran.append("M2-F20")
 
-    # M1's predicates on the five-bit port, with their expectations computed
-    rows = [fx for fx in table["fixtures"] if fx.get("group") == "m1" and
-            fx["id"] != "M2-F01"]
-    built = F.Built()
-    steps, wants = [], []
-    for fx in rows:
-        a = built.operand(fx["operand"])
-        b = built.operand(fx["operand_b"], a) if fx.get("operand_b") else O.NIL
-        steps.append({"cmd": dict(M1.M2.COMMANDS)[fx["command"]], "a": a, "b": b,
-                      "q": PRIME_Q, "obj": PRIME_OBJ})
-        if fx["command"] == "ATOM":
-            wants.append(O.t() if not O.is_cons(a) else O.nil())
-        elif fx["command"] == "NULL":
-            wants.append(O.t() if a == O.NIL else O.nil())
-        else:
-            wants.append(O.t() if O.eq(a, b) else O.nil())
-    out = Machine(built.image()).run(steps)
-    for fx, want, txn in zip(rows, wants, out):
-        idle, edges = txn["idle"], txn["edges"]
-        assert strobes(idle) == set() and all(strobes(e) == set() for e in edges), \
-            (fx["id"], "a predicate strobed a region")
-        assert [e["done"] for e in edges] == [0, 0, 1], (fx["id"], [e["done"] for e in edges])
-        assert edges[0]["q"] == PRIME_Q and edges[1]["q"] == PRIME_Q, fx["id"]
-        assert edges[2]["q"] == want, (fx["id"], hex(edges[2]["q"]), hex(want))
-        assert all(e["obj"] == PRIME_OBJ for e in edges), (fx["id"], "obj moved")
-        ran.append(fx["id"])
-
-    ran.append("M2-F01")
+    # F01 is run by run_fixture like every other row now, so nothing is credited
+    # without having been executed
     assert len(ran) == len(set(ran)), "a fixture ran twice"
     ids = {fx["id"] for fx in table["fixtures"]}
     assert set(ran) == ids, sorted(ids - set(ran))
