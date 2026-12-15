@@ -110,6 +110,17 @@ def main():
     print(f"{len(EXPECTED)} panels reproduce the bytes committed at HEAD; the panels were "
           "rendered out of tree and git status is unchanged")
 
+    # Bytes are not claims. The sweep breaks each drawn claim in turn and requires a test
+    # to fail; a panel that regenerates exactly and is nevertheless misread would pass the
+    # comparison above, which is why this runs here.
+    sweep = subprocess.run([sys.executable, os.path.join(HERE, "mutate_figures.py")],
+                           capture_output=True, text=True, cwd=ROOT)
+    tail = [ln for ln in sweep.stdout.strip().splitlines() if ln.startswith(("NOT CAUGHT",
+                                                                            "NO-OP"))]
+    assert not tail, ("the sweep found claims that no test defends:\n" + "\n".join(tail))
+    assert sweep.returncode == 0, sweep.stderr[-800:]
+    print([ln for ln in sweep.stdout.splitlines() if "named claims" in ln][-1].strip())
+
 
 def panel_owner(name):
     """Which generator writes a given panel, for a useful failure message."""

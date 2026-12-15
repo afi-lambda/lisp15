@@ -445,22 +445,22 @@ def test_legality_dots_follow_the_verdicts():
     # derived from the renderer: DEREF needs CHECK to pass, a kind with something to read
     # (a cons row, or a symbol that is not a function) and a live pointer at that heap top.
     want = {
-        0x00000: (0, 0),        # fixnum: live, nothing to follow
-        0x0FFFF: (0, 0),        # fixnum -1
-        0x08000: (0, 0),        # fixnum
-        0x10000: (1, 1),        # cons row 0, live
-        0x100CE: (1, 1),        # cons row 206, the last live row at hp 207
-        0x100CF: (0, 1),        # cons row 207: dead at hp 207, live at 208
-        0x1F0CF: (0, 0),        # malformed
-        0x20000: (1, 1),        # symbol 0, NIL
-        0x20008: (1, 1),        # symbol 8, CAR
-        0x201FF: (0, 0),        # symbol 511: inside the store, never interned
-        0x20200: (0, 0),        # malformed
-        0x28020: (0, 0),        # function 32: bit 15 set, no table at M1
-        0x28040: (0, 0),        # malformed
-        0x30041: (0, 0),        # character: live, but nothing to follow
-        0x30080: (0, 0),        # malformed
-        0x34000: (0, 0),        # malformed
+        0x00000: (0, 0, "FIXNUM 0"),
+        0x0FFFF: (0, 0, "FIXNUM -1"),
+        0x08000: (0, 0, "FIXNUM -32768"),
+        0x10000: (1, 1, "CONS row 0"),
+        0x100CE: (1, 1, "CONS row 206, last live row at hp 207"),
+        0x100CF: (0, 1, "CONS row 207, the boundary"),
+        0x1F0CF: (0, 0, "CONS 207 with reserved bits 15:12 set"),
+        0x20000: (1, 1, "SYMBOL 0, NIL"),
+        0x20008: (1, 1, "SYMBOL 8, CAR"),
+        0x201FF: (0, 0, "SYMBOL 511, inside the store, never interned"),
+        0x20200: (0, 0, "SYMBOL 512, past the symbol store"),
+        0x28020: (0, 0, "FUNCTION 32, well formed, no table at M1"),
+        0x28040: (0, 0, "FUNCTION 64, past the function table"),
+        0x30041: (0, 0, "CHARACTER 'A'"),
+        0x30080: (0, 0, "CHARACTER 128, past the character set"),
+        0x34000: (0, 0, "SPECIAL, reserved at M1"),
     }
     GREEN = "#15803d"
 
@@ -468,9 +468,11 @@ def test_legality_dots_follow_the_verdicts():
 
     assert 0x100CF in rows and 0x201FF in rows, "the two reviewed words must be drawn"
     assert set(rows) == set(want), (sorted(rows), sorted(want))
-    for word, (at207, at208) in want.items():
+    for word, (at207, at208, decoding) in want.items():
         row = rows[word]
-        assert row["decodes"], (hex(word), "no decoding on this row")
+        # the decoding printed on the row is that row's own: blanking it, shifting it up a
+        # row, or swapping two rows' words all fail here
+        assert row["decodes"] == decoding, (hex(word), row["decodes"], decoding)
         for column, verdict in ((600, at207), (730, at208)):
             # the disc and the digit printed inside it are one claim: reversing the digits
             # while leaving the fills alone has to fail here
@@ -778,15 +780,40 @@ def test_trace_markers_sit_on_the_sampled_events():
         assert any(abs(a - want[0]) < 1 and abs(b - want[1]) < 1 and abs(c - want[2]) < 1
                    and abs(d - want[3]) < 1 for a, b, c, d in segments), (top, want)
 
-    # the labels belong to their lane as well: a label moved into the other lane while its
-    # line stayed put is the same lie in a different place
-    for label, lane in (("strobes", accepted), ("no strobe", refused),
-                        ("err latched here", refused), ("capture edge", None)):
-        for x, y in where[label]:
-            if lane is not None:
-                assert lane < y < lane + 400, (label, y, lane)
-            else:
-                assert any(abs(y - (t + 300)) < 20 for t in rt.LANE_TOPS), (label, y)
+    # Every word on the page belongs to a band: the header ruler above the first lane, one
+    # of the two lanes, or the footer below the second. A lane label moved into the other
+    # lane, into the header or into the footer then fails wherever it lands; the earlier
+    # "within 400 px of a lane" version let a label move 350 px and still pass.
+    bands = {"header": (0.0, 110.0),
+             "accepted": (float(accepted), accepted + 340.0),
+             "refused": (float(refused), refused + 330.0),
+             "footer": (815.0, 900.0)}
+
+    def band_of(y):
+        return next((name for name, (lo, hi) in bands.items() if lo <= y <= hi), None)
+
+    for el in svg_root.iter(ns + "text"):
+        text = (el.text or "").strip()
+        if not text:
+            continue
+        band = band_of(float(el.get("y")))
+        assert band is not None, f"{text!r} is drawn between the bands"
+        subtitle = {"accepted": accepted + 18.0, "refused": refused + 18.0}
+        if len(text) > 60:                     # prose: the header, a lane's subtitle, the footer
+            assert band in ("header", "footer") or (
+                band in subtitle and abs(float(el.get("y")) - subtitle[band]) < 1.0), \
+                (text[:40], band)
+        else:                                 # a label or a sample: in a lane, or the ruler
+            assert band != "footer", (text, band)
+
+    # and every label that makes a claim is in the lane that makes it
+    for label, band in (("strobes", "accepted"), ("no strobe", "refused"),
+                        ("err latched here", "refused"),
+                        ("done rises; obj and hp capture", "accepted"),
+                        ("done rises; nothing captured", "refused")):
+        assert band_of(where[label][0][1]) == band, (label, where[label])
+    assert [band_of(y) for _, y in where["capture edge"]] == ["accepted", "refused"], \
+        where["capture edge"]
 
     dots = [(round(float(el.get("cx"))), round(float(el.get("cy"))))
             for el in svg_root.iter(ns + "circle")]

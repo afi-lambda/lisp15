@@ -728,3 +728,29 @@ claim.
 - the trace's "obj stays blank and hp never changes" is asserted over the whole refused
   lane rather than one sample, and the redundant `done` comparison is gone.
 - `synth_m1.py` now says a mid-run source edit is *not detected*, which is the truth.
+
+## Round twelve - the sweep
+
+The last two rounds found nothing wrong with the machine and everything wrong with checks
+that read the field next to the one the claim is about. So the checks are now asked to fail
+against a list of exactly those mistakes, instead of waiting for a reader to think of the
+next one: `tools/mutate_figures.py` breaks one drawn claim at a time in the committed SVG,
+runs the single test that defends it, restores the file, and requires a FAILED result.
+
+Red first: the first sweep run reported three claims that no test defended.
+
+- `a lane's words stay with their lane` - the trace's label check was `lane < y < lane +
+  400`, and the refused lane starts at 480, so a label moved 350 px down (514 -> 864) was
+  still "within 400". Replaced by bands: every text must lie in the header, in one of the
+  two lanes, or in the footer, prose is allowed only in the header, a lane's subtitle line
+  or the footer, and each claim label is required in the lane that makes it.
+- `every row carries a decoding` - blanking all sixteen decodings to "?" passed, because
+  the dots test only asked whether a decoding string was non-empty. The row's decoding is
+  now compared with the exact string stated for that word in the test.
+- `the region's shape is the module's` - a no-op: the mutation looked for `4096x18` and the
+  tower prints `36x4096`. No-op mutations are reported as their own status, which is how
+  this one was visible at all.
+
+After those three, 25 of 25 named claims fail a test when broken. `check_panels_clean.py`
+now runs the sweep after the byte comparison, so a panel that regenerates exactly and is
+misread anyway cannot pass the gate.

@@ -64,6 +64,7 @@ Figures
     .venv/bin/python tools/render_legality.py
     .venv/bin/python tools/render_traces.py
     .venv/bin/python tools/check_figure_contract.py
+    .venv/bin/python tools/check_panels_clean.py
     .venv/bin/python -m pytest tests/test_figures.py
 
 Seven figures in `docs/arch/`, read in order: the floor plan (seven regions at
@@ -73,6 +74,14 @@ DEREF, where exactly one cell changes when the heap top moves), the boot image
 (207 rows as 26 owned blocks, the 26 links that travel, and CAR expanded end to
 end), one command in three clocks, all sixteen codes as footprints, the legality
 table as its appendix, and the two-command trace.
+
+`tools/check_panels_clean.py` renders all seven out of tree and compares them with
+the bytes committed at `HEAD`, then runs `tools/mutate_figures.py`, which breaks one
+drawn claim at a time - the shade moved into the other lane, a verdict digit reversed
+while its disc keeps its colour, a decoding blanked, a word's row removed, a printed
+count off by one - and requires a test to fail for each. Bytes are not claims: a panel
+can regenerate exactly and still be misread, and the sweep is what asks whether the
+tests would notice.
 
 The numbers, words and verdicts in them come from `tools/figures_model.py`, which
 asserts them against the module, the boot image and the mapped netlist before
