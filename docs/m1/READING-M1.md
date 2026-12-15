@@ -58,7 +58,7 @@ scale, with the boot image's occupancy and the block RAMs the netlist maps.
 coloured by whether CHECK accepts it and whether DEREF would follow it, which is
 why the two are separate predicates and why `hp` appears in one of them.
 `m1-bootimage.svg` is the boot builder: what a symbol's record points at, why
-the name is not in the record, and why every cdr is the next row.
+the name is not in the record, and why every cdr but the last of a list is the next row.
 `m1-command.svg` is sections 3, 4 and 7 as a film strip: three frames per lane,
 CONS accepted above CONS refused, with the guards that decide between them and a
 third lane showing why a read needs the capture edge. `m1-commands.svg` is all

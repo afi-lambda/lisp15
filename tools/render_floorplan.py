@@ -29,8 +29,12 @@ PX_ROW = 0.14              # one vertical scale, in pixels per row
 PX_BIT = 1.7               # one horizontal scale, in pixels per bit
 
 ORDER = ["heap", "syms", "names", "stack", "ucode", "rbuf", "pbuf"]
-X = {"heap": 300, "syms": 383, "names": 470, "stack": 750, "ucode": 930,
-     "rbuf": 1030, "pbuf": 1062}
+# Port bars start at x=120 and the widest is q: 144 bits at 1.7 px per bit, so it ends
+# at 365. The towers therefore start at 370 - they used to start at 300 and the heap
+# tower painted over the last 65 px of the q bar, which is why the drawing was wrong and
+# not just crowded.
+X = {"heap": 370, "syms": 453, "names": 540, "stack": 820, "ucode": 1000,
+     "rbuf": 1100, "pbuf": 1132}
 
 LIVE = "#fde68a"           # occupied at reset
 EMPTY = "#f8fafc"          # addressable, unoccupied
@@ -231,7 +235,8 @@ def main():
 
     body = d.head(W, H, "M1 floor plan: seven regions at one scale",
                   "vertical 0.14 px per row, horizontal 1.7 px per bit, row 0 on "
-                  "the floor; amber is the boot image, dashed blocks are mapped ECP5 RAMs")
+                  "the floor; amber is the boot image, and each header carries the counted "
+                  "DP16KD cells for its region")
     body += port()
     for name in ORDER:
         body += region(name, shape_by_name[name], blocks.get(name, 0),

@@ -105,10 +105,11 @@ def main():
         b.append(d.text(150, y, what, 11, d.INK, mono=True))
         # DEREF needs CHECK to pass and a pointer to follow, so the two DEREF columns
         # are dereferenceability at this heap top and at the next one - not liveness
-        follows_next = follows and next_live
+        # DEREF needs CHECK to pass, a pointer to follow, and a row that exists at that
+        # heap top - dropping the liveness term made row 207 and symbol 511 look readable
         dot(b, 490, y, ok)
-        dot(b, 600, y, follows)
-        dot(b, 730, y, follows_next)
+        dot(b, 600, y, follows and live)
+        dot(b, 730, y, follows and next_live)
         b.append(d.text(810, y, shows, 9,
                         RED if word == INTERESTING else d.MUTED))
 

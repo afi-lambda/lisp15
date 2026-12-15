@@ -40,7 +40,7 @@ before any figure can use them:
   over all 262144 words at two heap tops, and the script refuses to draw unless
   the four totals are the expected ones and exactly one word changes verdict;
 - the boot figure decodes the image itself: block boundaries must tile 0..206,
-  every cdr must be the next row, every travelling link must land on its own
+  every cdr but the last of a list must be the next row, every travelling link must land on its own
   name-list head, and the five cell counts must sum to 207, or it does not draw;
 - the atlas is a simulator sweep, not a copy of the command table: it runs the
   sixteen codes over seven operand contexts and asserts that each one strobes the
