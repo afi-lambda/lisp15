@@ -267,8 +267,11 @@ def main():
     # the error settles one edge before the completion - and is still there when done
     # rises: an error that pulsed in DONE and cleared at completion would pass a check
     # made only at the first non-zero sample
-    assert no[err_edge(no)]["done"] == 0 and no[done_edge(no)]["done"] == 1
     assert no[done_edge(no)]["err"] == 4, no[done_edge(no)]
+    # "obj stays blank and hp never changes" is about the whole refused lane, not one
+    # sample: an obj that flashed in EXEC and cleared would pass a completion-only check
+    assert [v["obj"] for v in no] == [0] * len(no), no
+    assert [v["hp"] for v in no] == [HP0] * len(no), no
     # and the words the markers carry are computed from those same samples
     assert completion(ok) == "done rises; obj and hp capture", completion(ok)
     assert completion(no) == "done rises; nothing captured", completion(no)

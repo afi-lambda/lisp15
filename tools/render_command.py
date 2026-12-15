@@ -7,10 +7,12 @@ question "what did the refusal leave untouched" is answered by comparison rather
 than by prose. A third lane below is the read: address in EXEC, data only in
 DONE, which is what one clock of memory latency looks like.
 
-Every value drawn comes from the Amaranth simulator, and the script asserts the
-values before drawing: the strobe and its address in EXEC, the captured object
-and the moved heap top on the capture edge, the refused lane writing nothing and
-keeping the object it had, and err landing one edge before done rises.
+Every value drawn comes from the Amaranth simulator, and the script asserts the values it
+samples: the strobe and its address in EXEC, the absence of a write and of a read strobe
+where the captions say so, the captured object and the moved heap top on the capture edge,
+the refused lane writing nothing and keeping the object it had, and err landing one edge
+before done rises. The captions themselves are written here; the ones that make a
+checkable claim are checked in tests/test_figures.py against the SVG.
 
 The register the lane ends in is checked against the value the lane started from
 - sentinels no command can produce - so a hold and a capture are different
@@ -55,7 +57,7 @@ SENTINEL_OBJ = 0x3FFFF
 # is already in a_r/b_r. Naming it as an action performed in EXEC was false.
 FRAMES = [("1  IDLE", "the request waits; it is latched on the edge leaving IDLE"),
           ("2  EXEC", "guards, and the strobe"),
-          ("3  DONE", "done rises")]
+          ("3  DONE \u2192 IDLE", "the capture lands on the edge leaving DONE")]
 
 
 def frames_for(done_note):
@@ -336,6 +338,9 @@ def main():
     assert no[4]["hp"] == HP0, no[4]
     assert no[4]["obj"] == SENTINEL_OBJ, "the refusal keeps the object it had"
     assert rd[2]["r_en"] == 1 and rd[2]["r_addr"] == READ_ROW, rd[2]
+    # "no read strobe yet" and "no write" are claims about the samples before EXEC
+    assert [v["r_en"] for v in rd[:2]] == [0, 0], rd[:2]
+    assert [v["w_en"] for v in rd] == [0] * len(rd), rd
     assert rd[4]["q"] == IMG.heap[READ_ROW], (hex(rd[4]["q"]), hex(IMG.heap[READ_ROW]))
     assert O.cell_car(rd[4]["q"]) == O.integer(boot.OPCODES["NUMBERP"])
     # "held" and "captured" are distinguishable because the lane starts from sentinels

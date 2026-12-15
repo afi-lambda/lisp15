@@ -126,8 +126,10 @@ def main():
             problems.append(f"command {code} is both a gap and covered by a fixture")
 
     for v, n in vars(m1).items():
-        if v.startswith("ERR_") and isinstance(n, int) and n not in ERRORS:
-            problems.append(f"error {v} ({n}) has no name in this table")
+        if v.startswith("ERR_") and isinstance(n, int):
+            name = ERRORS.get(n)
+            if not (name or "").strip():
+                problems.append(f"error {v} ({n}) has no name in this table")
 
     print()
     print("error codes: " + ", ".join(f"{k} {v}" for k, v in ERRORS.items()))
@@ -143,7 +145,7 @@ def main():
         except ET.ParseError as exc:
             problems.append(f"figure {name} is not valid XML: {exc}")
             continue
-        if not root.tag.endswith("svg"):
+        if root.tag != "{http://www.w3.org/2000/svg}svg":
             problems.append(f"figure {name} parses but is not an SVG document")
             continue
         well_formed += 1

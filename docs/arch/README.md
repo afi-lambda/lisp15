@@ -50,10 +50,12 @@ before any figure can use them:
   write only their own region, that DEREF reads both pointer regions and that NOP
   touches nothing.
 
-`tools/render_command.py` and `tools/render_traces.py` simulate before drawing
-and assert every value they plot: the strobe and its address in EXEC, the
-captured object, the heap top on both lanes, the absent write on the refused
-lane, the edge on which the error lands, and the read's one-clock latency.
+`tools/render_command.py` and `tools/render_traces.py` sample the simulator
+themselves - their values do not come through `figures_model` - and assert what they
+sample: the strobe and its address in EXEC, the captured object, the heap top on both
+lanes, the absent write on the refused lane, the error still standing at the completion
+edge, and the read's one-clock latency. Their captions are written by hand; the ones that
+make a checkable claim are checked in `tests/test_figures.py` against the SVG.
 
 `tests/test_figures.py` closes the last gap: it runs CHECK and DEREF on the
 machine for all sixteen witness words and requires the RTL's answers to match the

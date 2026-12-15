@@ -78,7 +78,13 @@ def claims(rows, live=F.O.is_live):
     with the value the row states, and every malformed word has to be refused by
     raising - if it answers one of those, the table is wrong and this stops.
     """
-    for word, what, ok, live_v, next_live, _, _f in rows:
+    for word, what, ok, live_v, next_live, _shows, follows in rows:
+        # the pointer-kind term, recomputed here from the tags rather than taken from the
+        # row: a table that mislabels a symbol as a function has to fail this
+        tag = F.O.tag(word)
+        wants = ok and (tag == F.O.TAG_CONS
+                        or (tag == F.O.TAG_SYMBOL and not (word >> 15) & 1))
+        assert follows == wants, f"{what}: pointer kind"
         if ok:
             assert live(word, HP) == live_v, f"{what}: live at hp {HP}"
             assert live(word, HP + 1) == next_live, f"{what}: live at hp {HP + 1}"

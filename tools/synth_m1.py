@@ -98,8 +98,8 @@ def main():
     # claim that this run produced that file, so it may not be written before the run has
     # finished and the file is there. The digests are of the repository files as they read
     # at this moment and of the netlist's bytes; they do not record the toolchain, and a
-    # source edited while yosys was running is caught only in the sense that the digest
-    # would then describe the edited file, not the one the synthesis read.
+    # source edited while yosys was running is not detected: the digest would then describe
+    # the edited file, not the one the synthesis read.
     digests = {name: hashlib.sha256(open(name, "rb").read()).hexdigest()
                for name in F.inputs()}
     digests[netlist] = hashlib.sha256(open(netlist, "rb").read()).hexdigest()

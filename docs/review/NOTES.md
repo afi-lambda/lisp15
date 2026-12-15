@@ -698,3 +698,33 @@ claim.
   second heap top is described as a wiring check and the footer credits the renderer, and
   the empty-stack POP is now probed in one transaction with `q` seeded (`sp = 0`, address
   511, `STACK_EMPTY`, `q` and `sp` held).
+
+## Round eleven
+
+Smaller again, and all in the same direction: the check stopped one field short of the
+claim.
+
+- FIG-13 read the start segment's `y1` and not its `y2`, so a diagonal segment passed, and
+  it discarded the `y` of every annotation label, so a label could move into the other
+  lane. Both are checked now.
+- FIG-L01 read the disc's fill and not the digit printed inside it; `dot()` could print
+  "0" on a green disc. It checks both, and against independent expectations for all
+  sixteen witnesses rather than eight.
+- `render_legality.claims()` unpacked the pointer-kind term as `_f` and never read it,
+  while the footer credited `claims()` with checking it. It recomputes the term from the
+  tags now, so a table that calls a symbol a function fails.
+- FIG-15's stub could record a destination without having written it; it now quotes the
+  path, checks the write with `test -s`, and only then marks the run.
+- the panel gate's rest-of-tree check was one-way; it is a status set compared both ways,
+  and the success line says the panels were rendered out of tree rather than that the gate
+  wrote nothing at all (a cold run does write under `build/`).
+- the contract checker accepted `<notsvg/>` and any namespaced root; it requires the SVG
+  namespace, and an error code needs a name rather than a key.
+- "NOP touches nothing at all" is now a measured claim: the sweep requires NOP to hold
+  `q`, `obj`, `hp` and `sp`, not only to assert no strobe.
+- the command panel's third frame says `3 DONE -> IDLE` because the capture lands on that
+  edge, and the read lane's "no read strobe yet" and "no write" are asserted over the
+  samples they describe.
+- the trace's "obj stays blank and hp never changes" is asserted over the whole refused
+  lane rather than one sample, and the redundant `done` comparison is gone.
+- `synth_m1.py` now says a mid-run source edit is *not detected*, which is the truth.

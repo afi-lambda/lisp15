@@ -535,6 +535,10 @@ def command_sweep():
     assert out["PUSH"]["writes"] == {"stack"}
     assert out["CONS"]["writes"] == {"heap"}
     assert not out["NOP"]["reads"] and not out["NOP"]["writes"]
+    # "touches nothing" is about the outputs too: the sweep records q, obj, hp and sp, so
+    # require NOP to hold all four rather than only to assert no strobe
+    assert not out["NOP"]["q"] and not out["NOP"]["obj"], out["NOP"]
+    assert out["NOP"]["hp"] == {0} and out["NOP"]["sp"] == {0}, out["NOP"]
     assert out["DEREF"]["reads"] == {"heap", "syms"}, out["DEREF"]["reads"]
 
     for name, rec in out.items():

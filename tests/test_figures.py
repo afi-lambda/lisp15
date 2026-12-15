@@ -74,6 +74,28 @@ def command(cmd, a, b=0):
 
 # ---------------------------------------------------------------- the model
 
+def blocks_from_this_build():
+    """Region -> block RAM count, from a netlist this build produced.
+
+    The netlist is a build artifact keyed by the digest of every input, so editing any of
+    them - `figures_model.py` included - makes it stale and `measured_blocks` refuses it.
+    That is the point of the manifest; here it means the test rebuilds rather than
+    asserting against a file that no longer describes the tree.
+    """
+    import subprocess
+
+    try:
+        return F.measured_blocks()
+    except AssertionError as exc:
+        if "changed since" not in str(exc):
+            raise
+    env = dict(os.environ, PYTHONPATH=os.path.join(ROOT, "src"))
+    run = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "synth_m1.py")],
+                         capture_output=True, text=True, cwd=ROOT, env=env)
+    assert run.returncode == 0, run.stderr[-800:]
+    return F.measured_blocks()
+
+
 def test_figure_model_numbers():
     """FIG-01 - the panels print derived numbers
     Claims: region shapes, occupancy and mapped block counts come from the module, the boot image and the netlist
@@ -82,7 +104,7 @@ def test_figure_model_numbers():
     assert regions["heap"] == (36, 4096, 207)
     assert regions["syms"] == (36, 512, 26)
     assert regions["names"] == (144, 512, 26)
-    blocks = F.measured_blocks()
+    blocks = blocks_from_this_build()
     if blocks is not None:                       # needs build/m1_netlist.v
         assert blocks == {"heap": 8, "stack": 3, "names": 2, "syms": 1}
 
@@ -183,11 +205,13 @@ def test_a_failed_synthesis_publishes_no_manifest(tmp_path):
     # path would prove only that the stub ran, not that the producer asked for that path:
     # a producer that wrote the final netlist directly would still pass.
     failing.write_text("#!/bin/sh\n"
+                       "set -e\n"                       # a failed write must stop the stub
                        'case "$*" in *synth_ecp5*)\n'
                        '  rest=${*#*write_verilog }\n'
                        '  dest=${rest%%;*}\n'
-                       "  echo 'module top(); /* partial */ endmodule' > $dest\n"
-                       "  echo $dest > build/stub_dest\n"
+                       '  echo "module top(); /* partial */ endmodule" > "$dest"\n'
+                       '  test -s "$dest"\n'             # the write really happened
+                       '  echo "$dest" > build/stub_dest\n'
                        "  touch build/stub_ran\n"
                        '  echo "fake: synthesis failed" >&2\n'
                        "  exit 1;;\n"
@@ -331,7 +355,7 @@ def test_floorplan_prints_derived_numbers():
     # occupancy is one footnote for the regions that have any, not a header per region:
     # a per-region header was wider than a narrow tower and collided with its neighbour
     assert "207 of 4096 heap rows" in text and "26 of 512" in text
-    blocks = F.measured_blocks()
+    blocks = blocks_from_this_build()
     if blocks:
         for name, count in blocks.items():
             assert f"{count} DP16KD" in text, name      # from the netlist
@@ -366,6 +390,12 @@ def legality_rows():
             words[int(el.text, 16)] = y
         elif el.get("x") == "150":
             decodes[y] = el.text.strip()
+    digits = {}
+    for el in root.iter():
+        if not el.tag.endswith("text") or not el.text:
+            continue
+        if el.get("x") in ("490", "600", "730"):
+            digits[(int(el.get("x")), round(float(el.get("y"))))] = el.text.strip()
     rows = {}
     for word, y in words.items():
         rows[word] = {"y": y, "decodes": decodes[y]}
@@ -374,6 +404,7 @@ def legality_rows():
         for word, row in rows.items():
             if abs(cy - (row["y"] - 4)) <= 6:
                 row[cx] = circle.get("fill")
+                row[f"{cx}.digit"] = digits.get((cx, row["y"]))
     return rows
 
 
@@ -405,27 +436,42 @@ def test_legality_dots_follow_the_verdicts():
     """FIG-L01 - each row's dots are the verdict for the word printed in that row
     Claims: row 207 is 0 in DEREF at hp=207 and 1 at hp=208, symbol 511 is 0 at both tops, a fixnum or a character is 0 at both although it is live, and the CHECK dot is green exactly when objects.check accepts the word; each row is matched to its own printed word rather than to a position
     """
-    # the expected verdicts, stated here rather than derived from the renderer
+    # The expected verdicts for all sixteen witness words, written here rather than
+    # derived from the renderer: DEREF needs CHECK to pass, a kind with something to read
+    # (a cons row, or a symbol that is not a function) and a live pointer at that heap top.
     want = {
-        0x10000: (1, 1),        # cons row 0, live
-        0x100CF: (0, 1),        # cons row 207: dead at hp 207, live at 208
-        0x201FF: (0, 0),        # symbol 511: inside the store, never interned
-        0x20000: (1, 1),        # symbol 0, NIL
-        0x30041: (0, 0),        # character: live, but nothing to follow
         0x00000: (0, 0),        # fixnum: live, nothing to follow
-        0x28020: (0, 0),        # function: no table at M1
+        0x0FFFF: (0, 0),        # fixnum -1
+        0x08000: (0, 0),        # fixnum
+        0x10000: (1, 1),        # cons row 0, live
+        0x100CE: (1, 1),        # cons row 206, the last live row at hp 207
+        0x100CF: (0, 1),        # cons row 207: dead at hp 207, live at 208
         0x1F0CF: (0, 0),        # malformed
+        0x20000: (1, 1),        # symbol 0, NIL
+        0x20008: (1, 1),        # symbol 8, CAR
+        0x201FF: (0, 0),        # symbol 511: inside the store, never interned
+        0x20200: (0, 0),        # malformed
+        0x28020: (0, 0),        # function 32: bit 15 set, no table at M1
+        0x28040: (0, 0),        # malformed
+        0x30041: (0, 0),        # character: live, but nothing to follow
+        0x30080: (0, 0),        # malformed
+        0x34000: (0, 0),        # malformed
     }
     GREEN = "#15803d"
 
-    rows = legality_rows()        # word -> {y, decodes, dot colour by x}
+    rows = legality_rows()        # word -> {y, decodes, dot colour and digit by x}
 
     assert 0x100CF in rows and 0x201FF in rows, "the two reviewed words must be drawn"
+    assert set(rows) == set(want), (sorted(rows), sorted(want))
     for word, (at207, at208) in want.items():
         row = rows[word]
         assert row["decodes"], (hex(word), "no decoding on this row")
-        assert (row[600] == GREEN) == bool(at207), (hex(word), "DEREF at hp 207", row[600])
-        assert (row[730] == GREEN) == bool(at208), (hex(word), "DEREF at hp 208", row[730])
+        for column, verdict in ((600, at207), (730, at208)):
+            # the disc and the digit printed inside it are one claim: reversing the digits
+            # while leaving the fills alone has to fail here
+            assert (row[column] == GREEN) == bool(verdict), (hex(word), column, row[column])
+            assert row[f"{column}.digit"] == ("1" if verdict else "0"), \
+                (hex(word), column, row[f"{column}.digit"])
         # the CHECK dot is the predicate's answer, not a filled circle that means nothing
         try:
             O.check(word)
@@ -433,6 +479,7 @@ def test_legality_dots_follow_the_verdicts():
         except O.InvalidObject:
             checked = False
         assert (row[490] == GREEN) == checked, (hex(word), "CHECK dot", row[490])
+        assert row["490.digit"] == ("1" if checked else "0"), (hex(word), "CHECK digit")
 
     # and the labels really are distinct, so a swapped pair cannot pass
     assert len({row["y"] for row in rows.values()}) == len(rows)
@@ -717,13 +764,24 @@ def test_trace_markers_sit_on_the_sampled_events():
 
     # the waveform itself: the high segment of the start row must span the EXEC period,
     # so flattening the line while leaving the dots cannot pass
-    segments = [(float(el.get("x1")), float(el.get("y1")), float(el.get("x2")))
-                for el in svg_root.iter(ns + "line")]
+    segments = [(float(el.get("x1")), float(el.get("y1")), float(el.get("x2")),
+                 float(el.get("y2"))) for el in svg_root.iter(ns + "line")]
     for top in (accepted, refused):
         base = top + 72
-        want = (rt.X0 + strobe_i * step + 2, base - 10, rt.X0 + (strobe_i + 1) * step - 2)
+        want = (rt.X0 + strobe_i * step + 2, base - 10, rt.X0 + (strobe_i + 1) * step - 2,
+                base - 10)
         assert any(abs(a - want[0]) < 1 and abs(b - want[1]) < 1 and abs(c - want[2]) < 1
-                   for a, b, c in segments), (top, want)
+                   and abs(d - want[3]) < 1 for a, b, c, d in segments), (top, want)
+
+    # the labels belong to their lane as well: a label moved into the other lane while its
+    # line stayed put is the same lie in a different place
+    for label, lane in (("strobes", accepted), ("no strobe", refused),
+                        ("err latched here", refused), ("capture edge", None)):
+        for x, y in where[label]:
+            if lane is not None:
+                assert lane < y < lane + 400, (label, y, lane)
+            else:
+                assert any(abs(y - (t + 300)) < 20 for t in rt.LANE_TOPS), (label, y)
 
     dots = [(round(float(el.get("cx"))), round(float(el.get("cy"))))
             for el in svg_root.iter(ns + "circle")]

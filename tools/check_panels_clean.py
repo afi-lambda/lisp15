@@ -101,11 +101,14 @@ def main():
     rewrote = changed(rendered, reference)
     assert not rewrote, ("these panels do not reproduce the bytes committed at HEAD:\n" +
                          "\n".join(rewrote))
-    moved = sorted(snapshot() - was)
-    assert not moved, ("the gate changed the working tree, which it must not:\n" +
-                       "\n".join(moved))
-    print(f"{len(EXPECTED)} panels reproduce the bytes committed at HEAD; the gate wrote "
-          "nothing into the tree")
+    # symmetric: a tracked file restored to HEAD loses its status line, which a one-way
+    # difference cannot see. Only the path set is compared, not the bytes of files the
+    # gate never writes.
+    now = snapshot()
+    assert now == was, ("git status changed while the gate ran:\n" +
+                        "\n".join(sorted(now ^ was)))
+    print(f"{len(EXPECTED)} panels reproduce the bytes committed at HEAD; the panels were "
+          "rendered out of tree and git status is unchanged")
 
 
 def panel_owner(name):
