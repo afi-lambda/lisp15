@@ -41,7 +41,16 @@ IMG = boot.build_boot()
 BLUE, ORANGE, GREEN, RED = "#2563eb", "#c2410c", "#15803d", "#b91c1c"
 FRAMES = [("1  IDLE", "the request waits; nothing is latched"),
           ("2  EXEC", "latch, guards, strobe"),
-          ("3  DONE", "capture, and the heap top moves")]
+          ("3  DONE", "done rises")]
+
+
+def frames_for(done_note):
+    """The three clocks, with the completion frame named for the lane that draws it.
+
+    One subtitle over three lanes was a false claim: a refused command completes and
+    captures nothing, and a read completes without moving the heap top.
+    """
+    return [(t, note) for t, note in FRAMES[:-1]] + [(FRAMES[-1][0], done_note)]
 FW = 373                       # frame width
 FX = [40, 433, 826]
 
@@ -203,7 +212,9 @@ def _valid(word):
 def command_lane(y, samples, a_word, b_word, accepted, title):
     """Three frames for one command: the request, the guards and strobe, the end."""
     b = [d.text(40, y - 8, title, 10, INK, weight="bold")]
-    for i, (t, sub) in enumerate(FRAMES):
+    done_note = ("done rises; obj and hp capture" if accepted
+                 else "done rises; nothing is captured")
+    for i, (t, sub) in enumerate(frames_for(done_note)):
         b += frame(FX[i], y, t, sub)
 
     # frame 1: the request, not yet latched
@@ -260,7 +271,7 @@ def read_lane(y, rd):
     """The same three clocks for a read: address in EXEC, data only in DONE."""
     b = [d.text(40, y - 8, f"READ_HEAP {READ_ROW}, the last row of the boot image: "
                            "why DONE exists", 10, INK, weight="bold")]
-    for i, (t, sub) in enumerate(FRAMES):
+    for i, (t, sub) in enumerate(frames_for("done rises; q captures")):
         b += frame(FX[i], y, t, sub)
 
     x = FX[0]

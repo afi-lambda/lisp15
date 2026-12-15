@@ -43,7 +43,7 @@ STATES = {0: "IDLE", 1: "EXEC", 2: "DONE"}
 # CONS, which writes obj and hp and never touches q, so the label says "captured" only
 # for the value the command returns in q - a read - and names the object for CONS.
 PHASES = ("IDLE  request", "IDLE  quiet before start", "EXEC  strobes live",
-          "DONE  err latched, not yet captured", "IDLE  done rises, capture lands",
+          "DONE  err latched, not yet captured", "IDLE  done rises",
           "IDLE  quiet")
 EXPECT_STATES = ("IDLE", "IDLE", "EXEC", "DONE", "IDLE", "IDLE")
 X0, X1 = 250, 1160
@@ -232,10 +232,11 @@ def main():
                              "for done always reads a settled error.", 11, INK))
     b.append(d.text(40, 840, "the periods are " + ", ".join(EXPECT_STATES) +
                              " as sampled from the machine's own state in both lanes: err "
-                             "is latched on the edge that leaves EXEC, the answer is "
-                             "captured on the edge that leaves DONE - obj and hp for CONS, "
-                             "q for a read, nothing for a refusal - and done rises after "
-                             "that capture", 9, d.MUTED))
+                             "is latched on the edge that leaves EXEC, and the request "
+                             "completes on the edge that leaves DONE: that one edge both "
+                             "raises done and, on the accepted lane, writes the answer - "
+                             "obj and hp for CONS, q for a read. The refused lane raises "
+                             "done on that same edge and captures nothing.", 9, d.MUTED))
     b.append(d.text(40, 856, "amaranth simulator output; the script asserts every value "
                              "drawn here", 9, d.MUTED))
 

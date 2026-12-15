@@ -42,7 +42,7 @@ EDGE = "#475569"
 INK = d.INK
 
 
-def header(name, shape, blocks, stagger=0):
+def header(name, shape, blocks, unit="block RAM", stagger=0):
     """One line above each tower: shape, occupancy, and measured block RAMs."""
     bits, rows, occ = shape
     w = bits * PX_BIT
@@ -52,7 +52,8 @@ def header(name, shape, blocks, stagger=0):
                     mono=True)]
     # shape and blocks only: occupancy is the amber band, and stating it in every header
     # made the line wider than a narrow tower, so it is one footnote instead
-    detail = f"{bits}x{rows} . {blocks} DP16KD" if blocks else f"{bits}x{rows} . no DP16KD"
+    detail = (f"{bits}x{rows} . {blocks} {unit}" if blocks
+              else f"{bits}x{rows} . no block RAM")
     # anchored at the tower's left edge, not centred: a narrow tower's centred text
     # overhangs its neighbour and the neighbour's border cuts through it
     lines.append(d.text(cx, top - 15, detail, 7.5, d.MUTED, anchor="middle",
@@ -232,11 +233,14 @@ def main():
     fields = F.fields()
     blocks = F.measured_blocks()
     assert blocks is not None, "run tools/synth_m1.py first: no mapped netlist"
+    kinds = F.block_kinds()
+    unit = (next(iter(kinds)) if len(kinds) == 1 else "block RAM")
 
     body = d.head(W, H, "M1 floor plan: seven regions at one scale",
                   "vertical 0.14 px per row, horizontal 1.7 px per bit, row 0 on "
                   "the floor; amber is the boot image, and each header carries the counted "
-                  "DP16KD cells for its region")
+                  f"{unit} cells for its region" if len(kinds) == 1
+                  else "block RAM cells for its region")
     body += port()
     for name in ORDER:
         body += region(name, shape_by_name[name], blocks.get(name, 0),
@@ -245,19 +249,19 @@ def main():
     # overhangs it, which is how "36x512" became "3.5x512" on the previous draft
     for i, name in enumerate(ORDER):
         if name not in ("rbuf", "pbuf"):
-            body += header(name, shape_by_name[name], blocks.get(name, 0), i % 2)
+            body += header(name, shape_by_name[name], blocks.get(name, 0), unit, i % 2)
     for name in ("heap", "syms", "stack"):
         body += field_ruler(name, shape_by_name[name], fields.get(name))
     # the name entry is 18 cells wide: label the three groups, not the cells
     body += name_ruler(shape_by_name["names"], fields["names"])
     # the two byte buffers are too narrow for a header: one shared note below
-    body.append(d.text(X["ucode"], BASE + 60, "rbuf, pbuf: 8 x 256, no DP16KD",
+    body.append(d.text(X["ucode"], BASE + 60, "rbuf, pbuf: 8 x 256, no block RAM",
                        8, d.MUTED, mono=True))
     body += frontiers(shape_by_name)
     body += callout(shape_by_name, blocks)
 
     body.append(d.text(30, 820,
-                       "Each header carries the DP16KD cells this netlist instantiates for "
+                       "Each header carries the block RAM cells this netlist instantiates for "
                        "that region, counted from the mapped netlist. The name store maps 2. "
                        "ucode, rbuf and pbuf use none: a count says that", 9, d.MUTED))
     body.append(d.text(30, 852,
