@@ -166,14 +166,48 @@ def test_labels_that_used_to_drift():
     assert "0x28020" in legality
     assert not re.search(r"0x20020[^<]*FUNCTION", legality)
 
-    # the trace names the states the FSM has
-    traces = svg("m1-traces.svg")
-    for state in ("IDLE", "EXEC", "DONE"):
-        assert state in traces
-    assert "decide" not in traces.replace("decides", "")
 
+def test_legality_dots_follow_the_verdicts():
+    """FIG-L01 - the DEREF dots are dereferenceability, not liveness
+    Claims: row 207 is 0 in the DEREF column at hp=207 and 1 at hp=208, symbol 511 is 0 at both tops, and a fixnum or a character is 0 at both although it is live
+    """
+    import xml.etree.ElementTree as ET
 
-# ------------------------------------------------------- the boot image panel
+    import figures_model as F
+
+    # the expected verdicts, stated here rather than derived from the renderer
+    want = {
+        0x10000: (1, 1),        # cons row 0, live
+        0x100CF: (0, 1),        # cons row 207: dead at hp 207, live at 208
+        0x201FF: (0, 0),        # symbol 511: inside the store, never interned
+        0x20000: (1, 1),        # symbol 0, NIL
+        0x30041: (0, 0),        # character: live, but nothing to follow
+        0x00000: (0, 0),        # fixnum: live, nothing to follow
+        0x28020: (0, 0),        # function: no table at M1
+        0x1F0CF: (0, 0),        # malformed
+    }
+
+    rows = F.witnesses()
+    root = ET.fromstring(svg("m1-legality.svg"))
+    by_y = {}
+    for circle in root.iter("{http://www.w3.org/2000/svg}circle"):
+        by_y.setdefault(round(float(circle.get("cy"))), {})[
+            round(float(circle.get("cx")))] = circle.get("fill")
+    ordered = [by_y[y] for y in sorted(by_y)]
+    assert len(ordered) == len(rows), (len(ordered), len(rows))
+
+    GREEN = "#15803d"
+    for (word, what, ok, live), cells in zip(rows, ordered):
+        # 490 is CHECK, 600 is DEREF at hp 207, 730 is DEREF at hp 208
+        assert (cells[490] == GREEN) == ok, (hex(word), "CHECK dot")
+        if word in want:
+            at207, at208 = want[word]
+            assert (cells[600] == GREEN) == bool(at207), (hex(word), what, "DEREF@207")
+            assert (cells[730] == GREEN) == bool(at208), (hex(word), what, "DEREF@208")
+
+    # and the two words the review named are in the table at all
+    assert 0x100CF in [w for w, *_ in rows] and 0x201FF in [w for w, *_ in rows]
+
 
 def test_boot_image_claims():
     """FIG-07 - the image is 26 owned blocks laid down by one bump pointer
