@@ -9,6 +9,7 @@ exception is the name entry, whose characters run low byte first because the
 packer does; that entry says so on the drawing.
 """
 
+import glob
 import hashlib
 import json
 import os
@@ -16,12 +17,14 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(HERE, "..", "src"))
 
 from lisp15 import boot, objects as O          # noqa: E402
 from lisp15.m1 import M1                        # noqa: E402
 
 NETLIST = os.path.join(HERE, "..", "build", "m1_netlist.v")
+WRAPPER = "tools/synth_m1.py"
 
 # Verdict codes used by the word plane.
 MALFORMED, IMMEDIATE, DEAD, LIVE = 0, 1, 2, 3
@@ -57,21 +60,47 @@ def regions():
     return out
 
 
-def verify_provenance(path=NETLIST):
-    """The netlist is only evidence if this build produced it.
+def inputs(root=None):
+    """The exact files a synthesis of build/m1_netlist.v depends on, relative to root.
 
-    tools/synth_m1.py writes build/m1_synth.inputs beside the log: a digest of every RTL
-    source, of its own wrapper and of the netlist it wrote. Checking them is what stops a
-    leftover netlist, or one from an edited source tree, from being counted as evidence.
+    One definition, used by the producer (tools/synth_m1.py) and by the verifier below.
+    A source added under src/lisp15 appears in both, so a manifest written before that
+    file existed stops matching instead of quietly describing an older tree.
     """
-    manifest = os.path.join(os.path.dirname(path), "m1_synth.inputs")
+    root = os.path.abspath(root or ROOT)
+    sources = sorted(os.path.relpath(p, root)
+                     for p in glob.glob(os.path.join(root, "src", "lisp15", "*.py")))
+    return sources + [WRAPPER]
+
+
+def verify_provenance(path=NETLIST, root=None, manifest=None):
+    """The netlist is only evidence if this build produced it, and this manifest is complete.
+
+    tools/synth_m1.py writes build/m1_synth.inputs beside the log, after a successful
+    synthesis: a digest of every RTL source, of its own wrapper, and of the netlist it
+    just wrote. The check is two-sided. Every name the synthesis depended on has to be
+    present - an empty or truncated manifest binds nothing, so it is refused rather than
+    trusted - and every digest has to match the file on disk, the netlist itself
+    included, so a replaced netlist or an edited source cannot be counted as evidence.
+    """
+    root = os.path.abspath(root or ROOT)
+    path = os.path.abspath(path)
+    manifest = manifest or os.path.join(os.path.dirname(path), "m1_synth.inputs")
     assert os.path.exists(manifest), (
-        "no build/m1_synth.inputs: run tools/synth_m1.py, do not count an old netlist")
+        "no m1_synth.inputs beside the netlist: run tools/synth_m1.py, do not count an "
+        "old netlist")
     recorded = json.load(open(manifest))
-    for name, digest in recorded.items():
-        assert os.path.exists(name), (name, "is in the manifest and not in the tree")
-        actual = hashlib.sha256(open(name, "rb").read()).hexdigest()
-        assert actual == digest, (name, "changed since that synthesis: rerun tools/synth_m1.py")
+    expected = set(inputs(root)) | {os.path.relpath(path, root)}
+    missing, extra = sorted(expected - set(recorded)), sorted(set(recorded) - expected)
+    assert not missing and not extra, (
+        f"the manifest does not describe this synthesis: missing {missing}, unexpected "
+        f"{extra}")
+    for name in sorted(recorded):
+        where = os.path.join(root, name)
+        assert os.path.exists(where), (name, "is in the manifest and not in the tree")
+        actual = hashlib.sha256(open(where, "rb").read()).hexdigest()
+        assert actual == recorded[name], (
+            name, "changed since that synthesis: rerun tools/synth_m1.py")
     return recorded
 
 

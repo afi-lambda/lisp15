@@ -514,3 +514,35 @@ asserted in every pre-completion frame, and the refused lane now says "obj uncha
 holds 0x3FFFF" instead of printing a zero it never latched. The frame subtitle also
 moved the latch to the edge leaving IDLE, where it happens, instead of naming it an
 action performed in EXEC.
+
+### 2026-12-15 — blocker two, `test_a_manifest_that_binds_nothing_is_refused` and `test_a_failed_synthesis_publishes_no_manifest`
+
+The review's second blocker was that the verifier checked only the entries the manifest
+happened to contain, so `{}` passed and the panel gate then treated the netlist as
+fresh; and that `synth_m1.py` published the manifest before checking Yosys's exit status,
+so a failed run could stamp an older netlist with the current inputs.
+
+Two reds, in order:
+
+    >       sentinel = F.verify_provenance(netlist, root=tmp_path)
+    E       AttributeError: module 'figures_model' has no attribute 'inputs'
+
+and, once the test could build its own tree:
+
+    >       assert not (tmp_path / "build" / "m1_netlist.v").exists(), "a failed run left a netlist"
+    E       AssertionError: a failed run left a netlist
+
+Reason: the verifier had no notion of a required set, and the producer wrote the manifest
+sixteen lines before it looked at `r.returncode`. The first test drives an empty manifest,
+one missing a source, one missing the netlist entry, a replaced netlist and an edited
+source through the verifier and requires each to be refused; the second runs the producer
+against a stub yosys that fails only the `synth_ecp5` call (amaranth shells out to yosys
+itself, so a blanket stub fails the Verilog conversion first - that was the second red,
+and it was the test that was wrong).
+
+Fix: `figures_model.inputs()` is the single definition of what a synthesis depends on
+(globs `src/lisp15/*.py` plus the wrapper), used by both sides. `verify_provenance` demands
+that the manifest name exactly that set plus the netlist being opened, and then compares
+every digest. `synth_m1.py` removes the old netlist and manifest first, writes the manifest
+only after a zero exit and a netlist on disk, and the panel gate compares the whole tree
+before and after rendering instead of only `docs/arch`, so its docstring is now true.

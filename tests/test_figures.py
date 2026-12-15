@@ -91,6 +91,99 @@ def test_plane_claims():
     assert claims["changed"] == 0x100CF
 
 
+def _synthesis_root(tmp_path):
+    """A tree with the same relative layout as this repository, and a fake netlist."""
+    import hashlib
+    import shutil
+
+    shutil.copytree(os.path.join(ROOT, "src", "lisp15"), tmp_path / "src" / "lisp15")
+    os.makedirs(tmp_path / "tools")
+    shutil.copy(os.path.join(ROOT, "tools", "synth_m1.py"), tmp_path / "tools")
+    os.makedirs(tmp_path / "build")
+    netlist = tmp_path / "build" / "m1_netlist.v"
+    netlist.write_text("module top(); endmodule\n")
+
+    def digest(name):
+        return hashlib.sha256((tmp_path / name).read_bytes()).hexdigest()
+
+    manifest = {name: digest(name) for name in F.inputs(tmp_path)}
+    manifest["build/m1_netlist.v"] = digest("build/m1_netlist.v")
+    return netlist, manifest
+
+
+def test_a_manifest_that_binds_nothing_is_refused(tmp_path):
+    """FIG-14 - the netlist is evidence only if the manifest names it and its inputs
+    Claims: an empty manifest, one missing a source, one missing the netlist entry, a replaced netlist and an edited source are each refused, while the complete manifest passes
+    """
+    import json
+
+    netlist, complete = _synthesis_root(tmp_path)
+    manifest = tmp_path / "build" / "m1_synth.inputs"
+
+    manifest.write_text("{}")
+    with pytest.raises(AssertionError):
+        F.verify_provenance(netlist, root=tmp_path)
+
+    for missing in ("src/lisp15/mem.py", "build/m1_netlist.v"):
+        part = dict(complete)
+        part.pop(missing)
+        manifest.write_text(json.dumps(part))
+        with pytest.raises(AssertionError):
+            F.verify_provenance(netlist, root=tmp_path)
+
+    manifest.write_text(json.dumps(complete))
+    assert F.verify_provenance(netlist, root=tmp_path) == complete
+
+    # the same manifest, but the file it vouches for was replaced afterwards
+    netlist.write_text("module top(); /* another build */ endmodule\n")
+    with pytest.raises(AssertionError, match="changed since"):
+        F.verify_provenance(netlist, root=tmp_path)
+
+    # and a source edited after the synthesis makes the manifest stale too
+    manifest.write_text(json.dumps(complete))
+    (tmp_path / "src" / "lisp15" / "m1.py").write_text("# edited after the synthesis\n")
+    with pytest.raises(AssertionError, match="changed since"):
+        F.verify_provenance(netlist, root=tmp_path)
+
+
+def test_a_failed_synthesis_publishes_no_manifest(tmp_path):
+    """FIG-15 - the manifest describes a synthesis that finished
+    Claims: when yosys fails on a tree that already holds an older netlist, tools/synth_m1.py exits non-zero, leaves no netlist behind and writes no manifest - so the old file cannot be stamped with the new inputs
+    """
+    import shutil
+    import subprocess
+
+    shutil.copytree(os.path.join(ROOT, "src", "lisp15"), tmp_path / "src" / "lisp15")
+    os.makedirs(tmp_path / "tools")
+    for name in ("synth_m1.py", "figures_model.py"):
+        shutil.copy(os.path.join(ROOT, "tools", name), tmp_path / "tools")
+    # an older netlist, whose bytes the failing run must not be able to vouch for
+    os.makedirs(tmp_path / "build")
+    (tmp_path / "build" / "m1_netlist.v").write_text("module top(); /* the old build */ endmodule\n")
+    os.makedirs(tmp_path / "bin")
+    # amaranth itself shells out to yosys to emit Verilog, so the stub has to serve that
+    # call and fail only the synthesis whose output this script publishes
+    real = shutil.which("yosys")
+    assert real, "these tests need the real yosys for amaranth's own conversion"
+    failing = tmp_path / "bin" / "yosys"
+    failing.write_text("#!/bin/sh\n"
+                       'for a in "$@"; do\n'
+                       '  case "$a" in *synth_ecp5*) echo "fake: synthesis failed" >&2;'
+                       " exit 1;; esac\n"
+                       "done\n"
+                       f'exec "{real}" "$@"\n')
+    failing.chmod(0o755)
+
+    env = dict(os.environ, PATH=f"{tmp_path / 'bin'}:{os.environ['PATH']}",
+               PYTHONPATH=str(tmp_path / "src"))
+    run = subprocess.run([sys.executable, "tools/synth_m1.py"], cwd=tmp_path, env=env,
+                         capture_output=True, text=True)
+    assert run.returncode != 0, run.stdout
+    assert not (tmp_path / "build" / "m1_netlist.v").exists(), "a failed run left a netlist"
+    assert not (tmp_path / "build" / "m1_synth.inputs").exists(), \
+        "a failed run published a manifest claiming it built the netlist"
+
+
 # ------------------------------------------------------- the model vs the RTL
 
 def test_plane_rule_is_the_rtl_rule():

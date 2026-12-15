@@ -1,8 +1,11 @@
 """The panels are committed, so a clean render must leave the tree unchanged.
 
 The merge reviews asked whether the tracked SVGs match a clean regeneration. That is
-checkable, so it is a gate rather than a promise: this renders every panel and fails if any
-tracked file changes or if one of them is missing from the repository.
+checkable, so it is a gate rather than a promise: this renders every panel, fails if one of
+them is missing from the repository, and fails if anything in the tracked tree moved while
+they were rendered - the panels included, and nothing else either. The comparison is a
+difference against the tree as it was when the gate started, so a working copy that was
+already dirty is not blamed for edits it did not make.
 """
 
 import os
@@ -19,6 +22,14 @@ PANELS = ("render_floorplan", "render_wordplane", "render_bootimage", "render_co
 # writes m1-command.svg
 EXPECTED = ("m1-floorplan.svg", "m1-wordplane.svg", "m1-bootimage.svg",
             "m1-command.svg", "m1-commands.svg", "m1-legality.svg", "m1-traces.svg")
+
+
+def snapshot():
+    """Every path git reports as changed or untracked, as a set of status lines."""
+    status = subprocess.run(["git", "status", "--porcelain"], capture_output=True,
+                            text=True, cwd=ROOT)
+    assert status.returncode == 0, status.stderr
+    return {line for line in status.stdout.splitlines() if line.strip()}
 
 
 def main():
@@ -45,6 +56,7 @@ def main():
         build = subprocess.run([sys.executable, os.path.join(HERE, "synth_m1.py")],
                                capture_output=True, text=True, cwd=ROOT, env=env)
         assert build.returncode == 0, ("synth_m1", build.stderr[-800:])
+    before = snapshot()
     for panel in PANELS:
         run = subprocess.run([sys.executable, os.path.join(HERE, panel + ".py")],
                              capture_output=True, text=True, cwd=ROOT)
@@ -53,13 +65,10 @@ def main():
                              text=True, cwd=ROOT).stdout.split()
     for name in EXPECTED:
         assert os.path.join("docs/arch", name) in tracked, f"{name} is not tracked"
-    diff = subprocess.run(["git", "status", "--porcelain", "--", "docs/arch"],
-                          capture_output=True, text=True, cwd=ROOT)
-    assert diff.returncode == 0, diff.stderr
-    changed = [line for line in diff.stdout.splitlines() if line.strip()]
-    assert not changed, ("a tracked panel changed when regenerated:\n" +
-                         "\n".join(changed))
-    print(f"{len(EXPECTED)} panels regenerate byte-identically; the tree is unchanged")
+    moved = sorted(snapshot() - before)
+    assert not moved, ("the renders changed the tree, which they must not:\n" +
+                       "\n".join(moved))
+    print(f"{len(EXPECTED)} panels regenerate byte-identically; nothing in the tree moved")
 
 
 if __name__ == "__main__":
