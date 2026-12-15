@@ -141,11 +141,12 @@ def main():
                        "whichever region its operand's tag names - which is why its", 9,
                        d.MUTED))
     body.append(d.text(660, 748,
-                       f"cell shows two. {n_decide} decide from the word alone and "
-                       "never touch memory, which is why they can finish in one edge", 9,
+                       f"cell shows two. {n_decide} decide from the word alone and never "
+                       "touch memory, and still take the same three edges: the capture", 9,
                        d.MUTED))
     body.append(d.text(660, 761,
-                       "where a read needs three, and NOP does nothing at all.", 9,
+                       "waits for DONE whether the answer came from a region or from the "
+                       "bits. NOP does nothing at all, in the same three edges.", 9,
                        d.MUTED))
     body.append(d.text(40, 790,
                        "The error row is a measurement over seven contexts: a "
