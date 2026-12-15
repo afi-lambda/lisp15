@@ -26,7 +26,21 @@ def main():
     # here rather than requiring the caller to have run synthesis in a particular order
     os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
     netlist = os.path.join(ROOT, "build", "m1_netlist.v")
-    if not os.path.exists(netlist):
+    # the floor plan counts cells in a netlist, so the netlist has to be this build's. A
+    # missing or stale one is rebuilt, and the test for stale is the manifest synth_m1
+    # writes beside it: digests of every RTL source, of the wrapper and of the netlist.
+    stale = not os.path.exists(netlist)
+    if not stale:
+        sys.path.insert(0, HERE)
+        sys.path.insert(0, os.path.join(ROOT, "src"))
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import figures_model as F
+        try:
+            F.verify_provenance(netlist)
+        except (AssertionError, FileNotFoundError, ValueError) as exc:
+            stale = True
+            print(f"netlist is not this build's ({exc}); rebuilding")
+    if stale:
         env = dict(os.environ, PYTHONPATH=os.path.join(ROOT, "src"))
         build = subprocess.run([sys.executable, os.path.join(HERE, "synth_m1.py")],
                                capture_output=True, text=True, cwd=ROOT, env=env)
