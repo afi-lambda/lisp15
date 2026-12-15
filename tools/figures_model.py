@@ -9,6 +9,8 @@ exception is the name entry, whose characters run low byte first because the
 packer does; that entry says so on the drawing.
 """
 
+import hashlib
+import json
 import os
 import re
 import sys
@@ -55,10 +57,41 @@ def regions():
     return out
 
 
+def verify_provenance(path=NETLIST):
+    """The netlist is only evidence if this build produced it.
+
+    tools/synth_m1.py writes build/m1_synth.inputs beside the log: a digest of every RTL
+    source, of its own wrapper and of the netlist it wrote. Checking them is what stops a
+    leftover netlist, or one from an edited source tree, from being counted as evidence.
+    """
+    manifest = os.path.join(os.path.dirname(path), "m1_synth.inputs")
+    assert os.path.exists(manifest), (
+        "no build/m1_synth.inputs: run tools/synth_m1.py, do not count an old netlist")
+    recorded = json.load(open(manifest))
+    for name, digest in recorded.items():
+        assert os.path.exists(name), (name, "is in the manifest and not in the tree")
+        actual = hashlib.sha256(open(name, "rb").read()).hexdigest()
+        assert actual == digest, (name, "changed since that synthesis: rerun tools/synth_m1.py")
+    return recorded
+
+
+def block_kinds(path=NETLIST):
+    """The block RAM primitives this netlist instantiates, by name."""
+    kinds = set()
+    if os.path.exists(path):
+        for line in open(path):
+            hit = re.match(r"\s+(DP16KD|PDPW16KD) #\(", line)
+            if hit:
+                kinds.add(hit.group(1))
+    return kinds
+
+
 def measured_blocks(path=NETLIST):
     """Region -> number of mapped ECP5 block RAMs, from the netlist itself."""
     if not os.path.exists(path):
         return None
+    if os.path.abspath(path) == os.path.abspath(NETLIST):
+        verify_provenance(path)
     inst = re.compile(r"\s+(DP16KD|PDPW16KD) #\(")
     name = re.compile(r"dut\.(\w+)\.mem\.")
     counts = {}
@@ -72,7 +105,7 @@ def measured_blocks(path=NETLIST):
                     assert hit, s
                     counts[hit.group(1)] = counts.get(hit.group(1), 0) + 1
                     break
-    assert sum(counts.values()) in (13, 14), counts   # 14 DP16KD, 1 PDPW16KD pair
+    assert sum(counts.values()) == 14, counts        # 14 block RAMs in M1
     return counts
 
 
