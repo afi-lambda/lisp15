@@ -89,3 +89,33 @@ def test_the_checkers_bite():
         pass
     else:
         raise AssertionError("an early hp move was accepted")
+
+
+def test_m2_with_the_top_command_bit_clear_is_m1():
+    """M2-07 - with bit 4 of the command clear, M2 is M1 command for command
+
+    Claims: all sixteen M1 codes over three operand contexts and two pointer edges produce
+    the same samples - the fourteen region strobes, done, err, q, obj, hp and sp on every
+    edge - on M1 and on M2, and the heap reads back identically afterwards
+
+    The freeze check compares emitted Verilog for one wrapper; this compares behaviour on
+    the machine, which is the part that check cannot see: a legacy opcode that only breaks
+    when the wider port is in the tree would pass that comparison and fail this one.
+    """
+    contexts = [(0x10001, O.NIL), (0x1F0CF, O.NIL), (0x20008, O.NIL)]
+    script = [{"cmd": cmd, "a": a, "b": b, "q": R.PRIME_Q, "obj": R.PRIME_OBJ}
+              for cmd in range(16) for a, b in contexts]
+
+    m1 = R.Machine(boot.build_boot(), cls=M1.M1).run(script)
+    m2 = R.Machine(boot.build_boot(), cls=M1.M2).run(script)
+    assert len(m1) == len(m2) == len(script)
+    for i, (left, right) in enumerate(zip(m1, m2)):
+        assert left == right, f"transaction {i} (cmd {script[i]['cmd']}) differs"
+
+    # and the memory the script wrote reads back the same through the command port
+    img = boot.build_boot()
+    hp_after = m2[-1]["edges"][2]["hp"]
+    readback = [{"cmd": M1.CMD_READ_HEAP, "a": r, "q": R.PRIME_Q} for r in range(hp_after)]
+    left = R.Machine(img, cls=M1.M1).run(readback)
+    right = R.Machine(img, cls=M1.M2).run(readback)
+    assert left == right, "the heap reads back differently on the two machines"

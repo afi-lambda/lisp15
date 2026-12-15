@@ -51,8 +51,11 @@ PRIME_OBJ = 0x20008
 class Machine:
     """One simulator, one script of transactions, sampled per edge."""
 
-    def __init__(self, image):
-        self.dut = M1.M2(image)
+    def __init__(self, image, cls=None):
+        # the class is a parameter so the same harness can drive M1: the differential test
+        # compares the two machines through one script, and a second harness would be a
+        # second set of assumptions about how a transaction is driven
+        self.dut = (cls or M1.M2)(image)
         self.image = image
         self.sim = Simulator(self.dut)
 

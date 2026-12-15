@@ -1,14 +1,23 @@
 #!/usr/bin/env python3
-"""Prove the M1 machine is unchanged by the M2 work, rather than asserting it.
+"""Compare the emitted M1 Verilog, for the default wrapper, with a pinned commit.
 
-`M1` and `M2` share one elaborator, so the risk this checks is real: an edit made for
-M2 that quietly changes M1. Equal resource counts are not evidence of that - two
-different netlists can cost the same - so this compares the emitted Verilog.
+`M1` and `M2` share one elaborator, so the risk this checks is real: an edit made for M2
+that quietly changes M1. Equal resource counts are not evidence of that - two different
+netlists can cost the same - so this compares the emitted Verilog.
 
-The comparison is structural. Amaranth annotates every declaration with the source line
-it came from, and m1.py grew, so the raw files differ in exactly those annotations and
-nowhere else. Stripping them and comparing line for line is the honest form of "frozen":
-same ports, same wires, same logic, same order.
+The comparison is structural. Amaranth annotates every declaration with the source line it
+came from, and m1.py grew, so the raw files differ in exactly those annotations and nowhere
+else. Stripping them and comparing line for line establishes: same ports, same wires, same
+logic, same order, in this emission.
+
+What it cannot establish, and does not claim: behaviour that this emission does not contain.
+A change conditional on a configuration the wrapper never builds - a custom `M1(image=...)`,
+or a legacy opcode that only misbehaves when `WIDE` is set - passes here. The differential
+test `tests/test_m2.py::test_m2_with_the_top_command_bit_clear_is_m1` runs both machines
+through one script and compares every sample; the independent Verilator bench in
+`tools/gate_sim.sh` is what checks the emitted logic behaves; the board is checked by hand.
+So the honest reading of a match is: normalised emitted M1 Verilog matched the pinned commit
+for this wrapper.
 
     .venv/bin/python tools/check_m1_frozen.py            # against origin/main
     .venv/bin/python tools/check_m1_frozen.py --ref main
@@ -81,7 +90,8 @@ def main(argv):
     print(f"{args.ref}: {len(base)} structural lines")
     print(f"this tree: {len(tip)} structural lines")
     if base == tip:
-        print("M1 netlist: identical after stripping source annotations")
+        print("emitted M1 Verilog for this wrapper: identical to the pinned commit, "
+              "source annotations stripped")
         return 0
 
     import difflib
