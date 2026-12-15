@@ -121,6 +121,10 @@ def check_addressed_read(txn, region, addr, want_q, before, tag):
     edges = txn["edges"]
     check_edges(tag, txn)
     assert strobes(edges[0]) == {(region, "r_en")}, (tag, strobes(edges[0]))
+    # and no second strobe anywhere after it: a path that repeated the read during DONE
+    # would leave the right value in q and escape a check that only looks at the first edge
+    assert strobes(edges[1]) == set() and strobes(edges[2]) == set(), \
+        (tag, "a strobe after the read", strobes(edges[1]), strobes(edges[2]))
     assert edges[0][region]["r_addr"] == addr, (tag, edges[0][region]["r_addr"], addr)
     check_window(tag, txn, before, capture=("q",), moves=("q",))
     assert edges[2]["q"] == want_q, (tag, hex(edges[2]["q"]), hex(want_q))
@@ -320,14 +324,17 @@ def run_fixture(fx, spec, codes):
     # the setup has to be checked before the fixture means anything: every CONS it runs is
     # a CONS, checked against the state the previous step left
     prior = {"hp": built.boot_hp, "sp": 0, "err": 0, "q": PRIME_Q, "obj": PRIME_OBJ}
-    for i, step in enumerate(setup):
+    for i, step in enumerate(list(setup) + list(extra)):
         if step.get("cmd") == M1.CMD_CONS:
             check_cons(out[i], prior, step["a"], step["b"])
         prior = state_of(out[i]["edges"])
     setup_edges = len(setup) + len(extra)
     if fx["id"] == "M2-F18":
-        assert out[setup_edges - 1]["edges"][2]["err"] == 0, "the setup CAR failed"
-        assert out[setup_edges - 1]["edges"][2]["q"] == built.rows[built.hp - 1][0]
+        # the CAR that builds the row is a full read of that row, not just a final value
+        row = built.hp - 1
+        before_car = {"hp": built.boot_hp, "sp": 0, "err": 0, "q": PRIME_Q,
+                      "obj": PRIME_OBJ}
+        check_result(out[setup_edges - 1], "heap", row, built.rows[row][0], before_car)
     if fx["id"] == "M2-F19":
         cons_txn, push_txn = out[0], out[1]
         assert cons_txn["edges"][2]["err"] == 0, "the setup CONS failed"
@@ -337,8 +344,13 @@ def run_fixture(fx, spec, codes):
         assert push_txn["edges"][2]["sp"] == 1, "the setup PUSH did not move sp"
         assert strobes(push_txn["edges"][0]) == {("stack", "w_en")}
     if fx["id"] == "M2-F38":
-        # the refused CDR follows the list setup and the readback of that list
-        assert out[len(setup) + len(readbacks)]["edges"][2]["err"] == codes["invalid"], \
+        # the setup CDR is a refusal, so it is checked as one before it is used as context
+        cdr_at = scored - len(extra)         # the extras are the steps before the scored one
+        check_refusal(out[cdr_at], codes["invalid"],
+                      state_of(out[cdr_at - 1]["edges"]))
+        # the transaction immediately before the scored one is the refused CDR
+        assert str(steps[scored - 1].get("cmd")) == str(CDR), steps[scored - 1]
+        assert out[scored - 1]["edges"][2]["err"] == codes["invalid"], \
             "the refusal did not refuse"
         # and the scored CAR starts from that error: recovery is what this fixture is for
         car = out[scored]

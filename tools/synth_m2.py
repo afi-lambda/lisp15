@@ -70,6 +70,10 @@ def main():
     sources = sorted(glob.glob("src/lisp15/*.py")) + ["tools/synth_m2.py",
                                                       "tools/synth_m1.py"]
     digests = {p: hashlib.sha256(open(p, "rb").read()).hexdigest() for p in sources}
+    # the log the statistics come from is an artifact, so it is hashed too: a manifest
+    # that names its sources but not its output cannot bind the two together
+    digests["build/m2_synth.log"] = hashlib.sha256(
+        open("build/m2_synth.log", "rb").read()).hexdigest()
     open("build/m2_synth.inputs", "w").write(json.dumps(digests, indent=2) + "\n")
     cells, in_stat = {}, False
     for line in out.splitlines():

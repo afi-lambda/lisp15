@@ -348,9 +348,10 @@ def _m2_block_rams():
     current = sorted(os.path.relpath(p, os.path.join(HERE, ".."))
                      for p in glob.glob(os.path.join(HERE, "..", "src/lisp15/*.py")))
     current += ["tools/synth_m2.py", "tools/synth_m1.py"]
-    assert set(current) == set(recorded), \
+    sources_recorded = {k for k in recorded if not k.startswith("build/")}
+    assert set(current) == sources_recorded, \
         ("the file set changed since that synthesis",
-         sorted(set(current) ^ set(recorded)))
+         sorted(set(current) ^ sources_recorded))
     source = os.path.join(HERE, "..", "src", "lisp15", "m1.py")
     text = open(path).read()
     tail = text[text.rfind("=== top ==="):]
@@ -369,7 +370,19 @@ def _fixtures():
 
 
 def _m1_block_rams():
-    with open(os.path.join(HERE, "..", "build", "m1_netlist.v")) as f:
+    """DP16KD instances in the M1 netlist, which must be the netlist that build wrote."""
+    import hashlib
+    import json
+    root = os.path.join(HERE, "..")
+    manifest = os.path.join(root, "build", "m1_synth.inputs")
+    if not os.path.exists(manifest):
+        raise AssertionError("run tools/synth_m1.py: its input digests are missing")
+    recorded = json.load(open(manifest))
+    for rel, digest in recorded.items():
+        full = os.path.join(root, rel)
+        now = hashlib.sha256(open(full, "rb").read()).hexdigest()
+        assert now == digest, f"{rel} changed since build/m1_netlist.v was written"
+    with open(os.path.join(root, "build", "m1_netlist.v")) as f:
         text = f.read()
     return text.count("DP16KD") + text.count("PDPW16KD")
 
