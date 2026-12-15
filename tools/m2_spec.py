@@ -329,14 +329,26 @@ def check_derived(spec):
 def _m2_block_rams():
     """DP16KD instances in the M2 netlist, and the netlist has to be current."""
     # the mapped netlist is what yosys reports in the synthesis log; the Amaranth output
-    # has no DP16KD instances until it is mapped, so counting there returns zero
+    # has no DP16KD instances until it is mapped, so counting there returns zero.
+    # Freshness is by digest, not by mtime: a checkout touches every file, and a timestamp
+    # check then fails on a log that is still exactly right.
+    import glob
+    import hashlib
+    import json
     import re
     path = os.path.join(HERE, "..", "build", "m2_synth.log")
+    inputs = os.path.join(HERE, "..", "build", "m2_synth.inputs")
+    if not os.path.exists(path) or not os.path.exists(inputs):
+        raise AssertionError("run tools/synth_m2.py: its log and input digests are missing")
+    recorded = json.load(open(inputs))
+    for rel, digest in recorded.items():
+        full = os.path.join(HERE, "..", rel)
+        now = hashlib.sha256(open(full, "rb").read()).hexdigest()
+        assert now == digest, f"{rel} changed since build/m2_synth.log was written"
+    current = sorted(os.path.relpath(p, os.path.join(HERE, ".."))
+                     for p in glob.glob(os.path.join(HERE, "..", "src/lisp15/*.py")))
+    assert set(current) == set(recorded), "the RTL file set changed since that synthesis"
     source = os.path.join(HERE, "..", "src", "lisp15", "m1.py")
-    if not os.path.exists(path):
-        raise AssertionError("build/m2_synth.log is missing: run tools/synth_m2.py")
-    assert os.path.getmtime(path) >= os.path.getmtime(source), \
-        "build/m2_synth.log is older than m1.py: regenerate it before claiming a count"
     text = open(path).read()
     tail = text[text.rfind("=== top ==="):]
     found = [int(m) for m in re.findall(r"^\s+(?:DP16KD|PDPW16KD)\s+(\d+)\s*$", tail, re.M)]

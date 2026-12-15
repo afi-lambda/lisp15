@@ -10,6 +10,7 @@ measuring a different design - which is what the first version of this file did,
 reported 71 fewer LUTs than M1 for a machine that does more.
 """
 
+import json
 import subprocess
 import sys
 
@@ -62,6 +63,13 @@ def main():
     )
     out = r.stdout + r.stderr
     open("build/m2_synth.log", "w").write(out)
+    # content-addressed provenance: a timestamp is invalidated by every checkout, a digest
+    # is invalidated only by a change to the RTL that produced these numbers
+    import hashlib
+    import glob
+    sources = sorted(glob.glob("src/lisp15/*.py"))
+    digests = {p: hashlib.sha256(open(p, "rb").read()).hexdigest() for p in sources}
+    open("build/m2_synth.inputs", "w").write(json.dumps(digests, indent=2) + "\n")
     cells, in_stat = {}, False
     for line in out.splitlines():
         if "=== top ===" in line:
