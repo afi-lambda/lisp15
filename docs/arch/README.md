@@ -36,9 +36,10 @@ before any figure can use them:
 - the field boundaries are checked against the packers, not against a comment:
   `make_cell` must put car in 17:0, `boot.symbol_record` must match every boot
   record, and every name entry must decode back to the symbol it belongs to;
-- the word plane is computed by calling `objects.check` and `objects.is_live`
-  over all 262144 words at two heap tops, and the script refuses to draw unless
-  the four totals are the expected ones and exactly one word changes verdict;
+- the word plane calls `objects.check` over all 262144 words at two heap tops, and
+  `objects.is_live` on the well formed words that are not immediates — an immediate
+  is a value, so liveness adds nothing and is not asked. The script refuses to draw
+  unless the four totals are the expected ones and exactly one word changes verdict;
 - the boot figure decodes the image itself: block boundaries must tile 0..206,
   every cdr but the last of a list must be the next row, every travelling link must land on its own
   name-list head, and the five cell counts must sum to 207, or it does not draw;

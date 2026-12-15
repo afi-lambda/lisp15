@@ -166,9 +166,10 @@ def main():
                        "after DONE, errors as latched. The sweep asserts that each",
                        8.5, d.MUTED))
     body.append(d.text(40, 848,
-                       "command strobes the region its own name promises, that DEREF "
-                       "reads both pointer regions, and that NOP touches nothing at "
-                       "all.", 8.5, d.MUTED))
+                       "each of the seven READ commands strobes the region its own name "
+                       "promises, that CONS writes only the heap and PUSH only the "
+                       "stack, that DEREF reads both pointer regions, and that NOP "
+                       "touches nothing at all.", 8.5, d.MUTED))
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, "m1-commands.svg")
     with open(path, "w") as f:

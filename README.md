@@ -29,7 +29,7 @@ Tests
 
     pytest -q
 
-52 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
+58 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
 runs before every other M1 fixture. From M2 the tests are written first; see
 `docs/TDD.md`.
 
@@ -46,10 +46,12 @@ Synthesis
     mkdir -p build
     PYTHONPATH=src .venv/bin/python tools/synth_m1.py
 
-Current M1: 546 LUT4, 268 FF, 14 EB, 1004 cells. Heap 8 and stack 3 match the
-M0-R2 table; the name store maps to 2 rather than 4 because yosys strips the
-columns no command ever writes, and the microcode and buffers are LUTRAM. That
-projection is what the M10 readback gate exists to check.
+Current M1: 546 LUT4, 268 FF, 14 EB, 1004 cells, and the block RAMs per region
+as the netlist counts them - heap 8, stack 3, names 2, syms 1, none for the
+microcode or the buffers. Those are results of one synthesis run, not claims
+about how a region is implemented: a primitive count says how many blocks a
+region maps to and nothing about the logic between them, which is why the M10
+readback gate exists.
 
 Figures
 
@@ -70,9 +72,14 @@ instantiates), the word plane (all 262144 object words coloured by CHECK and
 DEREF, where exactly one cell changes when the heap top moves), the boot image
 (207 rows as 26 owned blocks, the 26 links that travel, and CAR expanded end to
 end), one command in three clocks, all sixteen codes as footprints, the legality
-table as its appendix, and the two-command trace. Everything in them comes from
-`tools/figures_model.py`, which asserts it against the module, the boot image
-and the mapped netlist before drawing.
+table as its appendix, and the two-command trace.
+
+The numbers, words and verdicts in them come from `tools/figures_model.py`, which
+asserts them against the module, the boot image and the mapped netlist before
+drawing. A caption, a subtitle or the placement of a marker is written in the
+renderer, not derived there; the ones that make a checkable claim are checked in
+`tests/test_figures.py`, which is why that file now looks at the trace's marker
+positions and at the command table's rows as well as at the numbers.
 
 Environment
 
