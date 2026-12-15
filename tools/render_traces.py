@@ -43,7 +43,7 @@ STATES = {0: "IDLE", 1: "EXEC", 2: "DONE"}
 # CONS, which writes obj and hp and never touches q, so the label says "captured" only
 # for the value the command returns in q - a read - and names the object for CONS.
 PHASES = ("IDLE  request", "IDLE  quiet before start", "EXEC  strobes live",
-          "DONE  err latched, not yet captured", "IDLE  answer captured, done rises",
+          "DONE  err latched, not yet captured", "IDLE  done rises, capture lands",
           "IDLE  quiet")
 EXPECT_STATES = ("IDLE", "IDLE", "EXEC", "DONE", "IDLE", "IDLE")
 X0, X1 = 250, 1160
@@ -219,7 +219,8 @@ def main():
                                    "\u2192 208", ok[:6], True)
     b.append(d.line(40, 430, 1180, 430, "#cbd5e1", 1, marker=False))
     lane(b, 460, "CONS  0x1F0CF, NIL", "reserved bits set in a cons word   \u2192   "
-                                       "err 4, nothing written", no[:6], False)
+                                       "err 4, nothing written, nothing captured",
+         no[:6], False)
 
     b.append(d.text(40, 800, "Read across: start, w_en and done line up; on the "
                              "refused lane no address appears, obj stays blank and "
