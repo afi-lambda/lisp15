@@ -24,6 +24,7 @@ EXPECTED = ("m1-floorplan.svg", "m1-wordplane.svg", "m1-bootimage.svg",
 def main():
     # the floor plan counts cells in the mapped netlist, which is a build artifact: build it
     # here rather than requiring the caller to have run synthesis in a particular order
+    os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
     netlist = os.path.join(ROOT, "build", "m1_netlist.v")
     if not os.path.exists(netlist):
         env = dict(os.environ, PYTHONPATH=os.path.join(ROOT, "src"))
