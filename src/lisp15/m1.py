@@ -53,6 +53,11 @@ TAG_SHIFT = 16
 
 
 class M1(Elaboratable):
+    # A probe subclass exposes the FSM's state so a figure can name the state it
+    # sampled. It is off here: M1's interface is what it was, and its netlist must
+    # not gain a wire because a drawing wanted one.
+    EXPOSE_STATE = False
+
     def __init__(self, image=None):
         self.image = image or boot.build_boot()
         self.start = Signal()
@@ -253,7 +258,13 @@ class M1(Elaboratable):
         # -- 7. three clocks ----------------------------------------------------
         # IDLE latches the command, EXEC decides and strokes, DONE commits. No
         # memory is written outside EXEC, no result is captured outside DONE.
-        with m.FSM():
+        with m.FSM() as fsm:
+            if self.EXPOSE_STATE:
+                # Amaranth's FSM exposes a "currently in this state" signal per state,
+                # not the state code; three of those compose the code the figures need.
+                self.state = Signal(2)
+                m.d.comb += self.state.eq(Mux(fsm.ongoing("DONE"), 2,
+                                              Mux(fsm.ongoing("EXEC"), 1, 0)))
             with m.State("IDLE"):
                 m.d.sync += self.done.eq(0)
                 with m.If(self.start):
@@ -297,3 +308,9 @@ class M1(Elaboratable):
                 ]
                 m.next = "IDLE"
         return m
+
+
+class M1Probe(M1):
+    """M1 with its FSM state on the interface, for the figures that name states."""
+
+    EXPOSE_STATE = True

@@ -30,7 +30,7 @@ SYM_511          = 0x201FF   # SYMBOL 511: last valid slot, never interned
 SYM_MAX_IDX      = 511
 FIXNUM_MAX_VALUE = 32767
 FIXNUM_MIN_VALUE = -32768
-FUNCTION_32      = 0x20020   # 10 1 | 32: valid, never dereferenced at M1
+FUNCTION_32      = 0x28020   # 10, bit 15 set | index 32: valid, never dereferenced at M1
 FUNCTION_64      = 0x28040   # 10 1 | 64: first index past the function table
 CHAR_127         = 0x3007F   # 11 00 | 127: last printable code
 CHAR_128         = 0x30080   # 11 00 | 128: first code outside ASCII
@@ -132,6 +132,14 @@ def test_obj_04_reserved_classes():
     # the boundary below each one is still valid
     assert O.check(FUNCTION_32) == FUNCTION_32
     assert O.check(CHAR_127) == CHAR_127
+    # 0x20020 is SYMBOL 32, not a function: bit 15 selects the function class,
+    # so a valid function word must have it set. 0x20020 is well formed and
+    # dead for the symbol reason (index 32 is past the 26 interned), which is
+    # why a mislabelled constant could pass unnoticed.
+    assert O.is_symbol(0x20020) and not O.is_function(0x20020)
+    assert O.is_function(FUNCTION_32) and not O.is_symbol(FUNCTION_32)
+    assert O.check(FUNCTION_32) == FUNCTION_32      # within the 64-entry table
+    assert not O.is_live(FUNCTION_32, 4096)         # no function table at M1
 
 
 def test_obj_05_kinds_are_distinct():

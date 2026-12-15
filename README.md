@@ -29,7 +29,7 @@ Tests
 
     pytest -q
 
-40 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
+58 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
 runs before every other M1 fixture. From M2 the tests are written first; see
 `docs/TDD.md`.
 
@@ -46,23 +46,53 @@ Synthesis
     mkdir -p build
     PYTHONPATH=src .venv/bin/python tools/synth_m1.py
 
-Current M1: 546 LUT4, 268 FF, 14 EB, 1004 cells. Heap 8 and stack 3 match the
-M0-R2 table; the name store maps to 2 rather than 4 because yosys strips the
-columns no command ever writes, and the microcode and buffers are LUTRAM. That
-projection is what the M10 readback gate exists to check.
+Current M1: 546 LUT4, 268 FF, 14 EB, 1004 cells, and the block RAMs per region
+as the netlist counts them - heap 8, stack 3, names 2, syms 1, none for the
+microcode or the buffers. Those are results of one synthesis run, not claims
+about how a region is implemented: a primitive count says how many blocks a
+region maps to and nothing about the logic between them, which is why the M10
+readback gate exists.
 
 Figures
 
-    PYTHONPATH=src .venv/bin/python tools/synth_m1.py
-    PYTHONPATH=src .venv/bin/python tools/render_diagrams.py
-    PYTHONPATH=src .venv/bin/python tools/render_legality.py
-    PYTHONPATH=src .venv/bin/python tools/render_traces.py
+    .venv/bin/python tools/synth_m1.py
+    .venv/bin/python tools/render_floorplan.py
+    .venv/bin/python tools/render_wordplane.py
+    .venv/bin/python tools/render_bootimage.py
+    .venv/bin/python tools/render_command.py
+    .venv/bin/python tools/render_atlas.py
+    .venv/bin/python tools/render_legality.py
+    .venv/bin/python tools/render_traces.py
     .venv/bin/python tools/check_figure_contract.py
+    .venv/bin/python tools/check_panels_clean.py
+    .venv/bin/python -m pytest tests/test_figures.py
 
-Four figures in `docs/arch/`: architecture, data formats, the legality map and
-the two-command trace. What used to be drawn — the state graph, the command
-table, the test map, the boot image — is now generated text, because a picture
-of a table is not a reading aid.
+Seven figures in `docs/arch/`, read in order: the floor plan (seven regions at
+one scale, filled to occupancy, with the block RAMs the netlist actually
+instantiates), the word plane (all 262144 object words coloured by CHECK and
+DEREF, where exactly one cell changes when the heap top moves), the boot image
+(207 rows as 26 owned blocks, the 26 links that travel, and CAR expanded end to
+end), one command in three clocks, all sixteen codes as footprints, the legality
+table as its appendix, and the two-command trace.
+
+`tools/check_panels_clean.py` renders all seven out of tree and compares them with
+the bytes committed at `HEAD`. Bytes are not claims - a panel can regenerate exactly
+and still be misread - so the gate then runs `tools/mutate_figures.py` on those same
+rendered bytes: 29 named claims, each broken in one respect (the shade moved into the
+other lane, a verdict digit reversed while its disc keeps its colour, the two DEREF
+headings swapped, the strobe row flattened, a decoding blanked, a witness removed, a
+printed count off by one) and each required to make its own test fail. The sweep first
+establishes that a no-op round-trip through the same write path passes, so a kill
+cannot be the round-trip; a mutation that changes nothing is reported as such, not as a
+kill. It is a floor, not a proof: 6,600 elements are drawn and about 60 are mutated, and
+`docs/review/NOTES.md` lists the joins it does not reach.
+
+The numbers, words and verdicts in them come from `tools/figures_model.py`, which
+asserts them against the module, the boot image and the mapped netlist before
+drawing. A caption, a subtitle or the placement of a marker is written in the
+renderer, not derived there; the ones that make a checkable claim are checked in
+`tests/test_figures.py`, which is why that file now looks at the trace's marker
+positions and at the command table's rows as well as at the numbers.
 
 Environment
 

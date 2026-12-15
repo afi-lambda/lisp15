@@ -1,0 +1,50 @@
+<!-- model: openai/gpt-6.2-sol | 2026-12-15 19:41 | usage {"prompt_tokens": 44448, "completion_tokens": 9772, "total_tokens": 54220, "cost": 0.2088385, "is_byok": false, "prompt_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 44445, "audio_tokens": 0, "video_tokens": 0}, "cost_details": {"upstream_inference_cost": 0.2088385, "upstream_inference_prompt_cost": 0.1111185, "upstream_inference_completions_cost": 0.09772}, "completion_tokens_details": {"reasoning_tokens": 7597, "image_tokens": 0, "audio_tokens": 0}} -->
+
+**DO NOT MERGE.** Keep the sweep: it found two real holes, and it is the right response to tests that inspect the field next to the one that matters. But the gate currently counts failures it has not shown to be caused by the mutation, and it mutates a different copy of the panels from the one it verifies. I reviewed the supplied diff and source; I did not run `11b6528` or inspect the omitted SVGs or commit messages.
+
+## 1. Make the sweep’s result mean what it says
+
+**The word-plane and atlas kills are vacuous as evidence for their named claims.** `tools/mutate_figures.py:341–346` rewrites the whole SVG through `ElementTree`. With no default SVG namespace registered, it serializes SVG rectangles as `<ns0:rect>`. The selected tests count literal `<rect` strings (`tests/test_figures.py:383,680`). A round-trip with **no mutation at all** would fail those checks. The printed-number assertions may catch the intended changes too, but the reported kills would survive deleting those assertions.
+
+**The capture-diagonal kill tests the wrong field.** `capture_marker_diagonal` shifts *both* endpoints down by 12 (`tools/mutate_figures.py:114–118`). The line remains vertical and the same length. It disappears from the test’s search at the expected top edge, so the mutation can be caught without checking verticality. Change only `x2`, keeping `x1`, `y1`, and `y2` fixed. Similarly:
+
+- **Lane label:** `label_into_the_other_lane` moves `no strobe` from y=514 to y=864, into the footer, not into the accepted lane (`tools/mutate_figures.py:147–157`). The generic short-text rule rejects it before the lane assertion. Move it to a valid position *inside* the accepted lane and leave its x coordinate alone.
+- **Error marker one period off:** the mutation adds 60 px (`tools/mutate_figures.py:107–111`); one period is `(1160 - 250) / 6`, about 151.7 px. This tests an off-edge marker, not an adjacent-period marker. Also, the removal mutant deletes every red line, including the refused error bus’s transition, not just the dashed marker.
+- **Witness row removed:** this one is useful, but narrower than advertised. It removes the word and decoding for `0x100CF`, leaving the discs, digits, and explanation. The test already explicitly requires that boundary word. Call it a missing-witness-label mutation, or remove a whole row and use a witness that is not separately required.
+- **Atlas read count:** even after fixing serialization, the first substring matching `f"{n} read"` is not necessarily the read-band total (`tools/mutate_figures.py:246–250`). Target that one displayed count. Likewise, flipping a whole column of verdicts proves that *some* cell is checked. A one-cell inversion on the boundary row is better evidence.
+
+For each selected test, run an **unmutated baseline through the same XML write path** and require it to pass. Use an exact pytest node ID and a structured report: exactly one selected test, a passing setup, and a call-phase failure at the intended semantic check. At present, `-k` plus `"FAILED" in stdout + stderr` (`tools/mutate_figures.py:343–346`) does not establish any of that. A test-body `KeyError` or unrelated assertion can be reported as `FAILED`; a word in the output is not an outcome. Finally, compare the parsed tree before and after mutation rather than trusting a hit count as proof of an edit.
+
+## 2. Run it on the panels the gate verified, without writing to the checkout
+
+`check_panels_clean.py` hashes the temporary render against `HEAD`, discards it, checks status, and **then** launches the sweep (`tools/check_panels_clean.py:107–122`). The sweep reads and overwrites `docs/arch` in the working tree (`tools/mutate_figures.py:331–357`). A dirty checkout can therefore pass the byte comparison on one SVG and run the semantic checks on another. A concurrent edit can be lost when `finally` restores the old bytes, and a hard kill can leave a mutant behind. The status check happens too early to detect either case.
+
+Keep the verified render directory alive and have the tests read from an explicit fixture directory. Mutate disposable copies of those verified bytes. Merely moving the status check to the end would not fix the wrong-input problem or protect local edits.
+
+## 3. Raise the floor at the visual joins, not at all 6,600 elements
+
+These are the first gaps I would cover. In each case the model can be correct while the reader gets the wrong answer.
+
+| Panel | A change the named sweep does not reach |
+|---|---|
+| Legality | **Swap the `DEREF, hp 207` and `DEREF, hp 208` headings.** The test still reads columns at `600` and `730`, so the digits, fills, and decodings all agree with the test while the reader gets the boundary verdict backwards. Bind the verdicts to the displayed headings. Also, a false disc with `fill="none"` passes the current “not green” check. |
+| Trace | **Flatten the accepted `heap.w_en` waveform** while leaving the shade, `strobes` label, and sample markers elsewhere intact. The test reads the `start` geometry, not the displayed strobe level. Also, the two completion sentences can move horizontally to the wrong period: their y positions are checked, their x positions are not. |
+| Word plane | Recolour the boundary cell, or swap two legend labels without changing their totals. The model verifies the verdict array, but the SVG test checks strings and a rectangle-count threshold. Check the displayed boundary cell and its legend mapping; that is more valuable than another total mutation. |
+| Floor plan / boot image | Swap the heap and stack shape labels, or point CAR’s drawn PLIST link at the wrong row. Finding both shape strings or both row numbers somewhere in the XML does not check which tower they describe or where the link lands. |
+| Command / atlas | Point the read highlight at row 205 while the caption still says `address 206`, or move one command’s footprint to another region without changing the totals. The selected SVG tests check text presence, not the highlight or footprint associated with the command. |
+
+**Over-fitting:** the new trace rule makes prose a function of string length (`tests/test_figures.py:787–807`). A short, accurate footer fails; a longer signal label can fail at the same position where the shorter one passed. The `capture edge` list also requires accepted-before-refused in **XML order** (`:815–816`), even if swapping the two nonoverlapping text elements changes nothing on the page. And the exact decoding strings (`:447–475`) freeze copy such as “last live row at hp 207,” not just the decoded kind, row, and heap-top relation. Keep independent expected facts, but distinguish them from wording and layout. Use stable selectors to *find* the cells and labels, then check the displayed text and relative geometry; don’t use metadata as a substitute for checking what is drawn.
+
+## 4. Correct the claims that exceed the evidence
+
+| Location | What to correct |
+|---|---|
+| `docs/review/NOTES.md:754–756` | “A panel that regenerates exactly and is misread anyway cannot pass the gate” is false. The legality heading swap is a concrete counterexample. Say the gate detects the listed, independently verified mutations. |
+| `tools/check_panels_clean.py:10–14,107–116`; `tools/mutate_figures.py:3–6`; `README.md:78–84` | The full gate does overwrite working-tree panels; the sweep does not necessarily read committed bytes; and textual `FAILED` does not prove the intended test failed for the intended reason. The “one claim at a time” wording also overstates several of the selectors above. |
+| `README.md:86–91`; `tools/figures_model.py:3–7`; `tools/render_command.py:10–15,350–352` | Not every value is sourced through `figures_model` or sampled and asserted. For example, the command panel hard-codes the marked write row and reconstructs its cell from the operands (`render_command.py:259–262`), even though it has sampled `w_addr` and `w_data`. Use those samples for the glyph or narrow the claim. |
+| `tools/render_command.py:231–232` | “The state is DONE” after the edge that leaves DONE contradicts the `DONE → IDLE` frame title. The sample is post-edge; `snap()` does not record state to verify that comment. |
+| `tools/render_traces.py:11–16,320–322` | The script does not assert “every value drawn.” For example, it draws accepted-lane `start` in all six periods but only asserts the EXEC sample in the renderer. Some wording, including the shared ruler’s event text and the lane subtitles, is authored rather than generated from the samples. |
+| `tests/test_figures.py:351–359` | “Every shape, occupancy count, block RAM count, hp and sp label” overstates the floor-plan test: it explicitly skips `rbuf` and `pbuf` shapes and searches for unbound strings for the others. |
+| `tools/mutate_figures.py:241–243` | `262144` is the domain size, not a live total. The comment’s subtraction also omits the immediate category; the model’s boot-top `LIVE` count is 233. |
+
+**Fix order:** isolate the sweep on the verified bytes; establish a passing round-trip baseline and attribute each kill to its intended check; repair the misnamed mutants and cover the highest-risk visual joins, starting with the legality headings and trace strobe; then narrow the prose and remove the layout rules that reject harmless edits. I would not require a mutation for every SVG element. I would require a green result to distinguish “the test noticed the false claim” from “the test noticed that we rewrote the file.”

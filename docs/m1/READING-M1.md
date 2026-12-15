@@ -52,9 +52,20 @@ sentence halves the file when you are looking for where something happens.
 
 ## Where the figures fit
 
-`m1-architecture.svg` is section 0 and the regions in `__init__`.
+`m1-floorplan.svg` is section 0 and the regions in `__init__`: same shapes, same
+scale, with the boot image's occupancy and the block RAMs the netlist maps.
+`m1-wordplane.svg` is sections 1 and 2 read as one picture: every object word
+coloured by whether CHECK accepts it and whether DEREF would follow it, which is
+why the two are separate predicates and why `hp` appears in one of them.
+`m1-bootimage.svg` is the boot builder: what a symbol's record points at, why
+the name is not in the record, and why every cdr but the last of a list is the next row.
+`m1-command.svg` is sections 3, 4 and 7 as a film strip: three frames per lane,
+CONS accepted above CONS refused, with the guards that decide between them and a
+third lane showing why a read needs the capture edge. `m1-commands.svg` is all
+sixteen codes measured, so section 2's predicate can be read next to the region
+each command actually strobes.
 `m1-traces.svg` is sections 3, 4 and 7: one CONS per lane, the guards, and what
-each of the three edges leaves behind. `m1-legality.svg` is the reason `CHECK`
-and `DEREF` are separate predicates. There is no state graph and no command
-table in a picture: the table is printed by `tools/check_figure_contract.py`,
-and the states are the three rows of the ruler above.
+each of the three edges leaves behind. `m1-legality.svg` quotes the plane as
+sixteen rows. There is no state graph and no command table in a picture: the
+table is printed by `tools/check_figure_contract.py`, and the states are the
+five sampled periods of the trace ruler.
