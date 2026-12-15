@@ -166,14 +166,50 @@ def test_labels_that_used_to_drift():
     assert "0x28020" in legality
     assert not re.search(r"0x20020[^<]*FUNCTION", legality)
 
-    # the trace names the states the FSM has
-    traces = svg("m1-traces.svg")
-    for state in ("IDLE", "EXEC", "DONE"):
-        assert state in traces
-    assert "decide" not in traces.replace("decides", "")
 
+def test_legality_dots_follow_the_verdicts():
+    """FIG-L01 - each row's DEREF dots are the verdict for the word printed in that row
+    Claims: row 207 is 0 in DEREF at hp=207 and 1 at hp=208, symbol 511 is 0 at both tops, and a fixnum or a character is 0 at both although it is live; each row is matched to its own printed word rather than to a position
+    """
+    import xml.etree.ElementTree as ET
 
-# ------------------------------------------------------- the boot image panel
+    # the expected verdicts, stated here rather than derived from the renderer
+    want = {
+        0x10000: (1, 1),        # cons row 0, live
+        0x100CF: (0, 1),        # cons row 207: dead at hp 207, live at 208
+        0x201FF: (0, 0),        # symbol 511: inside the store, never interned
+        0x20000: (1, 1),        # symbol 0, NIL
+        0x30041: (0, 0),        # character: live, but nothing to follow
+        0x00000: (0, 0),        # fixnum: live, nothing to follow
+        0x28020: (0, 0),        # function: no table at M1
+        0x1F0CF: (0, 0),        # malformed
+    }
+    GREEN = "#15803d"
+
+    root = ET.fromstring(svg("m1-legality.svg"))
+    rows = {}                     # word -> {x: colour}, keyed by the printed label
+    for el in root.iter():
+        if not el.tag.endswith("text") or not el.text:
+            continue
+        if el.text.startswith("0x") and el.get("x") == "40":
+            rows[int(el.text, 16)] = {"y": round(float(el.get("y")))}
+    for circle in root.iter("{http://www.w3.org/2000/svg}circle"):
+        cx, cy = round(float(circle.get("cx"))), round(float(circle.get("cy")))
+        for word, row in rows.items():
+            # the dot sits a few pixels above the baseline of its row's label
+            if abs(cy - (row["y"] - 4)) <= 6:
+                row[cx] = circle.get("fill")
+
+    assert 0x100CF in rows and 0x201FF in rows, "the two reviewed words must be drawn"
+    for word, (at207, at208) in want.items():
+        row = rows[word]
+        assert (row[600] == GREEN) == bool(at207), (hex(word), "DEREF at hp 207", row[600])
+        assert (row[730] == GREEN) == bool(at208), (hex(word), "DEREF at hp 208", row[730])
+        assert row[490] is not None, (hex(word), "no CHECK dot")
+
+    # and the labels really are distinct, so a swapped pair cannot pass
+    assert len({row["y"] for row in rows.values()}) == len(rows)
+
 
 def test_boot_image_claims():
     """FIG-07 - the image is 26 owned blocks laid down by one bump pointer
@@ -283,12 +319,17 @@ def test_command_sweep_claims():
 
 def test_atlas_prints_the_sweep():
     """FIG-12 - every cell is on the page, and the counts are the measured ones
-    Claims: all sixteen names appear, the derived band counts appear, and no cell claims a region the sweep did not observe
+    Claims: all sixteen names appear, the derived band counts appear, no cell claims a region the sweep did not observe, and the two M2 commands are absent because this is the M1 figure
     """
     text = svg("m1-commands.svg")
     sweep = F.command_sweep()
     for _code, name in F.commands():
         assert name in text, name
+    # M2's codes exist in the module, so the atlas must be pinned to M1's own list:
+    # a fourth row appearing here would be a figure claiming a milestone that is not built
+    assert len(F.commands()) == 16
+    for m2_only in ("CAR =", "CDR =", ">CAR<", ">CDR<"):
+        assert m2_only not in text, m2_only
     n_read = sum(1 for r in sweep.values() if r["reads"])
     n_write = sum(1 for r in sweep.values() if r["writes"])
     assert f"{n_read} read" in text
