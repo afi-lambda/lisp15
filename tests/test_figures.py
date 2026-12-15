@@ -325,8 +325,8 @@ def test_atlas_prints_the_sweep():
     sweep = F.command_sweep()
     for _code, name in F.commands():
         assert name in text, name
-    # M2's codes exist in the module, so the atlas must be pinned to M1's own list:
-    # a fourth row appearing here would be a figure claiming a milestone that is not built
+    # the atlas is pinned to M1's own list: a fourth row appearing here would be a
+    # figure claiming a milestone that is not built
     assert len(F.commands()) == 16
     for m2_only in ("CAR =", "CDR =", ">CAR<", ">CDR<"):
         assert m2_only not in text, m2_only
@@ -337,3 +337,53 @@ def test_atlas_prints_the_sweep():
     for err in ("Heap Full", "Stack Full", "Stack Empty", "Invalid"):
         assert err in text, err
     assert text.count("<rect") >= 16 * 8        # one cell box and seven regions each
+
+
+def test_trace_markers_sit_on_the_sampled_events():
+    """FIG-13 - the trace's markers are on the events the samples show
+    Claims: the capture marker labels the edge entering the period where done first reads 1, the strobe label sits over the period where w_en is 1, the error marker on the period where err first reads non-zero, the request is visible as start high, and the refused lane is marked as strobing nothing
+    """
+    import render_traces as rt
+
+    ok = rt.run(rt.CMD_CONS, rt.NIL, rt.NIL)
+    no = rt.run(rt.CMD_CONS, rt.CONS_RESERVED, rt.NIL)
+    step = (rt.X1 - rt.X0) / len(rt.PHASES)
+
+    # the period indices come from the machine, the x coordinates from the drawing
+    done_i = next(i for i, s in enumerate(ok) if s["done"])
+    done_no = next(i for i, s in enumerate(no) if s["done"])
+    strobe_i = next(i for i, s in enumerate(ok) if s["w_en"])
+    err_i = next(i for i, s in enumerate(no) if s["err"])
+    assert strobe_i == 2 and done_i == 4, (strobe_i, done_i)
+    assert no[err_i]["done"] == 0 and done_no == done_i, (err_i, done_no)
+    assert not any(s["w_en"] for s in no), "the refused lane must not strobe"
+    # the request is on the page only if a sample holds start high
+    assert ok[2]["start"] == 1, ok[2]
+    assert rt.STATES[ok[2]["state"]] == "EXEC"
+
+    root = ET.fromstring(svg("m1-traces.svg"))
+    where = {}
+    for el in root.iter():
+        if el.tag.endswith("text") and el.text:
+            where.setdefault(el.text.strip(), []).append(
+                (float(el.get("x")), float(el.get("y"))))
+
+    def only(label):
+        hits = where.get(label, [])
+        assert len(hits) == 1, (label, hits)
+        return hits[0]
+
+    # one capture marker per lane, both on the edge entering the period done is high in
+    caps = where.get("capture edge", [])
+    assert len(caps) == 2, caps
+    for x, _ in caps:
+        assert abs(x - (rt.X0 + done_i * step + 6)) < 1.0, (x, done_i)
+    x, _ = only("err latched here")
+    assert abs(x - (rt.X0 + err_i * step - 6)) < 1.0, (x, err_i)
+    x, _ = only("strobes")
+    assert abs(x - (rt.X0 + strobe_i * step + step / 2)) < 1.0, (x, strobe_i)
+    x, _ = only("no strobe")
+    assert abs(x - (rt.X0 + strobe_i * step + step / 2)) < 1.0, (x, strobe_i)
+    _, y = only("done rises; obj and hp capture")
+    _, y_refused = only("done rises; nothing captured")
+    assert 130 < y < 430 < y_refused, (y, y_refused)

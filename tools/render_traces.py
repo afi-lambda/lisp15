@@ -1,16 +1,20 @@
 """Timing of one CONS, successful and refused, drawn as waveforms.
 
-The figure is a simulator dump in the shape an engineer reads: five clock
+The figure is a simulator dump in the shape an engineer reads: six clock
 periods across, one row per signal, levels for the one-bit signals, bus values
-for the wide ones, the strobe period shaded and the capture edge marked.
+for the wide ones, the strobe period shaded and the completion edge marked.
 
 It exists because the refused command is the interesting one: nothing happens,
 and "nothing" has to be visible — no write strobe, no address, `hp` and `obj`
 flat — next to a successful command where each of those moves.
 
-Every sample comes from Amaranth's simulator; the script asserts the values it
-draws and exits non-zero rather than drawing a machine that no longer behaves
-this way.
+Every sample comes from Amaranth's simulator, and every marker is placed at an
+index those samples produced: the shading on the periods where `w_en` reads 1,
+the error marker on the first period where `err` is non-zero, the completion
+marker on the period where `done` first reads 1. The words beside the markers
+come from the same samples, so a label cannot drift away from the period it sits
+on. The script asserts all of it and exits non-zero rather than drawing a
+machine that no longer behaves this way.
 """
 
 import os
@@ -39,14 +43,15 @@ BLUE, ORANGE, GREY, INK = "#2563eb", "#c2410c", "#94a3b8", "#1f2933"
 # when that edge had already entered DONE, and put "capture" on the cycle after the
 # capture. The state code is 0 IDLE, 1 EXEC, 2 DONE.
 STATES = {0: "IDLE", 1: "EXEC", 2: "DONE"}
-# The completion event is named by the output that actually moves. Both lanes here run
-# CONS, which writes obj and hp and never touches q, so the label says "captured" only
-# for the value the command returns in q - a read - and names the object for CONS.
-PHASES = ("IDLE  request", "IDLE  quiet before start", "EXEC  strobes live",
-          "DONE  err latched, not yet captured", "IDLE  done rises",
-          "IDLE  quiet")
+# The events a shared ruler may name are the ones both lanes do. What differs between
+# the lanes - the strobe, the error, what the completion captured - is annotated per
+# lane from that lane's own samples, because one shared phrase was false in one lane.
+PHASES = ("IDLE  request", "IDLE  quiet before start", "EXEC",
+          "DONE  err settled", "IDLE  done rises", "IDLE  quiet")
 EXPECT_STATES = ("IDLE", "IDLE", "EXEC", "DONE", "IDLE", "IDLE")
 X0, X1 = 250, 1160
+STEP = (X1 - X0) / len(PHASES)
+ROW = 34
 
 
 def snap(ctx, dut):
@@ -78,18 +83,20 @@ def run(cmd, a, b):
         ctx.set(dut.a, a)
         ctx.set(dut.b, b)
         await ctx.tick()
-        out.append(snap(ctx, dut))          # request presented
+        out.append(snap(ctx, dut))          # request presented, start still low
 
         ctx.set(dut.start, 1)
         await ctx.tick()
-        ctx.set(dut.start, 0)
-        out.append(snap(ctx, dut))          # latched, EXEC: strobes live
+        out.append(snap(ctx, dut))          # latched, EXEC. The sample is taken
+        ctx.set(dut.start, 0)               # before start falls: taken after it,
+                                            # the start row would be a flat line
+                                            # in a figure that says the request is here
 
         await ctx.tick()
-        out.append(snap(ctx, dut))          # err latched, nothing captured yet
+        out.append(snap(ctx, dut))          # err settled, nothing captured yet
 
         await ctx.tick()
-        out.append(snap(ctx, dut))          # capture
+        out.append(snap(ctx, dut))          # completion: done rises, capture
 
         await ctx.tick()
         out.append(snap(ctx, dut))          # back to idle
@@ -97,6 +104,42 @@ def run(cmd, a, b):
     sim.add_testbench(bench)
     sim.run()
     return out
+
+
+def done_edge(s):
+    """The first period whose sample reads done high: where the completion landed."""
+    return next(i for i, v in enumerate(s) if v["done"])
+
+
+def err_edge(s):
+    """The first period whose sample carries an error, or None when there is none."""
+    return next((i for i, v in enumerate(s) if v["err"]), None)
+
+
+def strobe_periods(s):
+    """The periods whose sample reads the heap write strobe high."""
+    return [i for i, v in enumerate(s) if v["w_en"]]
+
+
+def strobe_text(s):
+    """The strobe label this lane's samples support."""
+    return "strobes" if strobe_periods(s) else "no strobe"
+
+
+def completion(s):
+    """What the completion edge captured, in the words the samples support.
+
+    Both lanes here run CONS, which writes obj and hp and never touches q, so the
+    label names the outputs that actually moved. The refused lane moves none.
+    """
+    cap = done_edge(s)
+    before, after = s[cap - 1], s[cap]
+    moved = [name for name in ("obj", "hp") if after[name] != before[name]]
+    if not moved:
+        return "done rises; nothing captured"
+    if len(moved) == 1:
+        return f"done rises; {moved[0]} captures"
+    return "done rises; " + " and ".join(moved) + " capture"
 
 
 def digital(b, y, label, levels, colour=INK):
@@ -131,25 +174,36 @@ def bus(b, y, label, values, colour=BLUE):
         prev = value
 
 
-def lane(b, top, title, sub, s, ok):
-    """One command: title, then seven signal rows over five periods."""
+def lane(b, top, title, sub, s):
+    """One command: title, then seven signal rows with the markers on its own events."""
     b.append(d.text(40, top, title, 13, INK, weight="bold"))
     b.append(d.text(40, top + 18, sub, 10, d.MUTED, mono=True))
 
-    # the shade goes down first, so the strobe and its address stay visible
-    step = (X1 - X0) / len(PHASES)
-    b.append(d.rect(X0 + step, top + 40, step, 7 * 34 + 4, "#fff7ed", "none", rx=0))
-    b.append(d.text(X0 + step + step / 2, top + 34, "strobes", 9, ORANGE,
-                    anchor="middle", mono=True))
-    b.append(d.line(X0 + 3 * step, top + 40, X0 + 3 * step, top + 62 + 6 * 34 + 12,
+    marker_bottom = top + 40 + 7 * ROW - 4
+    strobe_at = strobe_periods(s)
+    # the shade goes down first, so the strobe and its address stay visible, and it
+    # covers exactly the periods whose sample reads w_en high
+    for i in strobe_at:
+        b.append(d.rect(X0 + i * STEP, top + 40, STEP, 7 * ROW + 4, "#fff7ed", "none",
+                        rx=0))
+    ex = EXPECT_STATES.index("EXEC")
+    centre = X0 + (strobe_at[0] if strobe_at else ex) * STEP + STEP / 2
+    b.append(d.text(centre, top + 34, strobe_text(s), 9,
+                    ORANGE if strobe_at else GREY, anchor="middle", mono=True))
+
+    cap = done_edge(s)
+    b.append(d.line(X0 + cap * STEP, top + 40, X0 + cap * STEP, marker_bottom,
                     "#0f172a", 1.1, "3 3", marker=False))
-    b.append(d.text(X0 + 3 * step + 6, top + 62 + 6 * 34 + 26, "capture edge",
-                    9, INK, mono=True))
-    if not ok:
-        b.append(d.line(X0 + 2 * step, top + 40, X0 + 2 * step,
-                        top + 62 + 6 * 34 + 12, "#b91c1c", 1.1, "3 3", marker=False))
-        b.append(d.text(X0 + 2 * step - 6, top + 62 + 6 * 34 + 26, "err lands here",
-                        9, "#b91c1c", anchor="end", mono=True))
+    b.append(d.text(X0 + cap * STEP + 6, top + 282, "capture edge", 9, INK, mono=True))
+    b.append(d.text(X0 + cap * STEP + 6, top + 296, completion(s), 9,
+                    INK if strobe_at else d.MUTED))
+
+    at = err_edge(s)
+    if at is not None:
+        b.append(d.line(X0 + at * STEP, top + 40, X0 + at * STEP, marker_bottom,
+                        "#b91c1c", 1.1, "3 3", marker=False))
+        b.append(d.text(X0 + at * STEP - 6, top + 282, "err latched here", 9,
+                        "#b91c1c", anchor="end", mono=True))
 
     rows = [
         ("start", "digital", [v["start"] for v in s]),
@@ -165,17 +219,16 @@ def lane(b, top, title, sub, s, ok):
     for name, kind, values in rows:
         colour = INK
         if name == "heap.w_en":
-            colour = ORANGE if ok else GREY
+            colour = ORANGE if strobe_at else GREY
         if name == "err":
-            colour = "#b91c1c" if not ok else BLUE
+            colour = "#b91c1c" if err_edge(s) is not None else BLUE
         if name == "obj":
             colour = BLUE
         if kind == "digital":
             digital(b, y, name, values, colour)
         else:
             bus(b, y, name, values, colour)
-        y += 34
-
+        y += ROW
 
 
 def main():
@@ -199,46 +252,62 @@ def main():
     assert no[4]["obj"] == 0 and no[4]["hp"] == HP0, no[4]
     assert no[5]["hp"] == HP0
 
-    W, H = 1220, 860
+    # the request is on the page, and in the period the ruler calls EXEC
+    assert ok[2]["start"] == 1 and states[2] == "EXEC", ok[2]
+    # the markers are on the events the samples show, in both lanes
+    assert done_edge(ok) == done_edge(no) == 4, (done_edge(ok), done_edge(no))
+    assert strobe_periods(ok) == [2], strobe_periods(ok)
+    assert strobe_periods(no) == [], strobe_periods(no)
+    assert err_edge(ok) is None and err_edge(no) == 3, (err_edge(ok), err_edge(no))
+    # the error settles one edge before the completion, in both lanes' reading
+    assert no[err_edge(no)]["done"] == 0 and no[done_edge(no)]["done"] == 1
+    # and the words the markers carry are computed from those same samples
+    assert completion(ok) == "done rises; obj and hp capture", completion(ok)
+    assert completion(no) == "done rises; nothing captured", completion(no)
+    assert strobe_text(ok) == "strobes" and strobe_text(no) == "no strobe"
+    # the shared ruler says only what both lanes do; the capture is named per lane
+    assert PHASES[4].split("  ")[1] == "done rises"
+    assert ok[4]["done"] == 1 and no[4]["done"] == 1
+
+    W, H = 1220, 884
     b = d.head(W, H, "CONS twice, one clock at a time",
-               "levels and bus values sampled at each edge; the shaded period is "
-               "where the strobes are asserted")
+               "levels and bus values sampled at each edge; every marker sits on the "
+               "period its own samples name")
 
     # the period ruler, shared by both lanes
-    step = (X1 - X0) / len(PHASES)
     for i, name in enumerate(PHASES):
-        cx = X0 + i * step
+        cx = X0 + i * STEP
         state, _, event = name.partition("  ")
-        b.append(d.text(cx + step / 2, 96, f"{i + 1}  {state}", 10, d.MUTED,
+        b.append(d.text(cx + STEP / 2, 96, f"{i + 1}  {state}", 10, d.MUTED,
                         anchor="middle", mono=True))
         if event:
-            b.append(d.text(cx + step / 2, 108, event, 7.5, d.MUTED, anchor="middle"))
+            b.append(d.text(cx + STEP / 2, 108, event, 7.5, d.MUTED, anchor="middle"))
         if i:
             b.append(d.line(cx, 114, cx, 790, "#e2e8f0", 1, marker=False))
 
-    # both lanes run CONS, so the completion writes obj and hp, not q: the label names
-    # the output that actually moves, and the two lanes say it differently
     lane(b, 130, "CONS  NIL, NIL", "0x20000, 0x20000   \u2192   obj 0x100CF, hp 207 "
-                                   "\u2192 208", ok[:6], True)
-    b.append(d.line(40, 430, 1180, 430, "#cbd5e1", 1, marker=False))
-    lane(b, 460, "CONS  0x1F0CF, NIL", "reserved bits set in a cons word   \u2192   "
+                                   "\u2192 208", ok[:6])
+    b.append(d.line(40, 444, 1180, 444, "#cbd5e1", 1, marker=False))
+    lane(b, 470, "CONS  0x1F0CF, NIL", "reserved bits set in a cons word   \u2192   "
                                        "err 4, nothing written, nothing captured",
-         no[:6], False)
+         no[:6])
 
-    b.append(d.text(40, 800, "Read across: start, w_en and done line up; on the "
-                             "refused lane no address appears, obj stays blank and "
+    b.append(d.text(40, 806, "Read across: start, w_en and done line up; on the "
+                             "refused lane no period is shaded, obj stays blank and "
                              "hp never changes.", 11, INK))
-    b.append(d.text(40, 820, "err rises one edge before done, so a host that waits "
+    b.append(d.text(40, 826, "err rises one edge before done, so a host that waits "
                              "for done always reads a settled error.", 11, INK))
-    b.append(d.text(40, 840, "the periods are " + ", ".join(EXPECT_STATES) +
+    b.append(d.text(40, 848, "the periods are " + ", ".join(EXPECT_STATES) +
                              " as sampled from the machine's own state in both lanes: err "
-                             "is latched on the edge that leaves EXEC, and the request "
-                             "completes on the edge that leaves DONE: that one edge both "
-                             "raises done and, on the accepted lane, writes the answer - "
-                             "obj and hp for CONS, q for a read. The refused lane raises "
-                             "done on that same edge and captures nothing.", 9, d.MUTED))
-    b.append(d.text(40, 856, "amaranth simulator output; the script asserts every value "
-                             "drawn here", 9, d.MUTED))
+                             "is settled on the edge that leaves EXEC, and the request "
+                             "completes on the edge that leaves DONE. The shading, the two "
+                             "vertical markers and the words beside them are placed from "
+                             "the sample that shows the event; the shared ruler names only "
+                             "what both lanes do, so the capture is named per lane.", 9,
+                    d.MUTED))
+    b.append(d.text(40, 868, "amaranth simulator output; the script asserts every value "
+                             "drawn here, and every marker index against the samples",
+                    9, d.MUTED))
 
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, "m1-traces.svg")

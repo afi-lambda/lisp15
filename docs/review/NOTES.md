@@ -462,3 +462,36 @@ Both are computed the same way as before: sampled from the simulator and
 asserted, or evaluated through `check` and `is_live`. The lesson recorded for
 later milestones: for this reader, derive a waveform or a table before deriving
 a plot.
+
+## Round eight, on #5 alone
+
+The eighth review read the branch at `df3a087` and said DO NOT MERGE: the trace
+markers are still placed from the old ruler, the provenance verifier accepts a
+manifest that binds nothing, and two rows of the command table contradict
+`m1.py`. It also named the masked legality assertion and the README's test
+count, and both of those had been on my list already. The three blockers, in
+its order, with each red taken before the fix.
+
+### 2026-12-15 — blocker one, `test_trace_markers_sit_on_the_sampled_events`
+
+Written to check the marker geometry against the samples rather than against
+the labels: it runs both lanes, takes the period index of `w_en`, of the first
+non-zero `err` and of the first high `done` from the machine, then looks for the
+printed marker at that period's x. First red, on the request row:
+
+    >       assert ok[2]["start"] == 1, ok[2]
+    E       AssertionError: {'state': 1, 'start': 0, 'w_en': 1, 'w_addr': 207, ...}
+    E       assert 0 == 1
+
+Reason: **the sample was taken after `start` fell**, so the start row was flat
+in a figure whose subtitle said the request was on the page. The same read shows
+the second half of the finding: `w_en` is high in sample 2, which is the period
+the shade must cover, and it was covering sample 1. The capture marker sat on
+sample 3 in both lanes while `obj` and `hp` move at 4, and the shared ruler said
+"strobes live" over a lane that never strobes.
+
+Fix: the snapshot is taken before `start` falls; the shading, the error marker
+and the completion marker are placed at indices computed from the samples; the
+event words (`strobes`/`no strobe`, `done rises; obj and hp capture`/`done rises;
+nothing captured`, `err latched here`) are computed from the same samples; the
+shared ruler keeps only what holds in both lanes.
