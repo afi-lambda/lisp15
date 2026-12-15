@@ -45,12 +45,24 @@ def main():
              top.q, top.obj, top.err, top.hp, top.sp, top.done]
     open("build/m1.v", "w").write(verilog.convert(top, name="top", ports=ports))
     print("wrote build/m1.v")
+    # one yosys run writes the mapped netlist and the statistics that count it, so the
+    # file the figures read is the file this run produced
     r = subprocess.run(
-        ["yosys", "-p", "read_verilog build/m1.v; synth_ecp5 -top top; stat"],
+        ["yosys", "-p", "read_verilog build/m1.v; synth_ecp5 -top top; "
+                       "write_verilog build/m1_netlist.v; stat"],
         capture_output=True, text=True,
     )
     out = r.stdout + r.stderr
     open("build/m1_synth.log", "w").write(out)
+    # content-addressed provenance, so a stale netlist is detectable without timestamps
+    import glob
+    import hashlib
+    import json
+    sources = sorted(glob.glob("src/lisp15/*.py")) + ["tools/synth_m1.py"]
+    digests = {p: hashlib.sha256(open(p, "rb").read()).hexdigest() for p in sources}
+    digests["build/m1_netlist.v"] = hashlib.sha256(
+        open("build/m1_netlist.v", "rb").read()).hexdigest()
+    open("build/m1_synth.inputs", "w").write(json.dumps(digests, indent=2) + "\n")
     cells = {}
     in_stat = False
     for line in out.splitlines():
