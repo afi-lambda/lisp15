@@ -49,7 +49,7 @@ def header(name, shape, blocks):
     if blocks:
         detail = f"{bits}x{rows}  {occ} used  {blocks} DP16KD"
     else:
-        detail = f"{bits}x{rows}  {occ} used  LUTRAM"
+        detail = f"{bits}x{rows}  {occ} used  no DP16KD"
     lines.append(d.text(cx, top - 15, detail, 8.5, d.MUTED, anchor="middle",
                         mono=True))
     return lines
@@ -66,12 +66,16 @@ def region(name, shape, blocks, fields):
     b.append(d.rect(x, top, w, h, EMPTY, EDGE, rx=1, sw=1.1))
     b.append(d.rect(x, BASE - occ * PX_ROW, w, occ * PX_ROW, LIVE, "none", rx=0))
     b.append(d.rect(x, top, w, h, "none", EDGE, rx=1, sw=1.1))
-    # measured block RAMs: equal slabs over the declared depth
+    # A count was measured, not a partition. Slabs over the declared depth would draw
+    # how the memory is split inside the blocks, which no netlist establishes; the
+    # marks are therefore beside the tower, not across it.
     if blocks:
-        for i in range(1, blocks):
-            y = BASE - h * i / blocks
-            b.append(d.line(x - 4, y, x + w + 4, y, "#0f172a", 0.8, "1 3",
-                            marker=False))
+        for i in range(blocks):
+            bx = x + w + 8
+            by = BASE - 10 - i * 11
+            b.append(d.rect(bx, by - 7, 8, 7, "#e2e8f0", "#0f172a", rx=1, sw=0.7))
+        b.append(d.text(x + w + 8, BASE - 10 - blocks * 11 - 6, f"{blocks}x", 7.5,
+                        d.MUTED, mono=True))
     return b
 
 
@@ -108,8 +112,9 @@ def field_ruler(name, shape, fields):
         b.append(d.text(x + w / 2, STRIP + 38, "idx in 8:0", 7.5,
                         d.MUTED, anchor="middle"))
     if name == "stack":
-        b.append(d.text(x + w / 2, STRIP + 38, "five 18-bit words, kind lowest",
-                        7.5, d.MUTED, anchor="middle"))
+        b.append(d.text(x + w / 2, STRIP + 38,
+                        "five 18-bit words; the machine stores 90 bits and never looks inside",
+                        7, d.MUTED, anchor="middle"))
     return b
 
 
@@ -240,7 +245,7 @@ def main():
     body += name_ruler(shape_by_name["names"], fields["names"])
     # the two byte buffers are too narrow for a header: one shared note below
     body.append(d.text(X["ucode"] - 4, BASE + 46,
-                       "rbuf and pbuf: 8 x 256 bytes each, LUTRAM, no fields", 8.5,
+                       "rbuf and pbuf: 8 x 256 bytes each, no block RAM, no fields", 8.5,
                        d.MUTED, mono=True))
     body += frontiers(shape_by_name)
     body += callout(shape_by_name, blocks)
@@ -249,7 +254,9 @@ def main():
                        "Dashed blocks are the DP16KD / PDPW16KD cells this netlist "
                        "instantiates per region. The name store maps 2, not the 4 it "
                        "was declared at, because yosys drops the columns no command "
-                       "writes. ucode, rbuf and pbuf map to LUTRAM.", 9, d.MUTED))
+                       "writes. ucode, rbuf and pbuf use no DP16KD; a netlist count says "
+                       "that and nothing about how they are implemented, so this panel "
+                       "does not name a fabric.", 9, d.MUTED))
     body.append(d.text(30, 838,
                        "Seven separate address spaces, not one: heap 12-bit row, syms "
                        "and names 9-bit index, stack 9-bit frame, ucode and buffers "

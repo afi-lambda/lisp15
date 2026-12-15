@@ -24,7 +24,7 @@ from amaranth.sim import Simulator  # noqa: E402
 
 import render_diagrams as d  # noqa: E402
 from lisp15 import boot  # noqa: E402
-from lisp15.m1 import CMD_CONS, M1  # noqa: E402
+from lisp15.m1 import CMD_CONS, M1Probe  # noqa: E402
 
 OUT = os.path.join(HERE, "..", "docs", "arch")
 
@@ -34,16 +34,21 @@ CONS_207 = 0x100CF       # what the successful command returns
 HP0 = 207                # the boot image ends here
 BLUE, ORANGE, GREY, INK = "#2563eb", "#c2410c", "#94a3b8", "#1f2933"
 
-# One label per sampled period, in the state the sample was taken in. The
-# earlier labels (idle, execute, decide, capture) named events that are not
-# states; these are the FSM's own names plus the event the period shows.
-PHASES = ("IDLE  request", "EXEC  strobes", "EXEC  err latched",
-          "DONE  capture", "IDLE  quiet")
+# One label per sampled period, and the state in it is read from the machine rather
+# than named here: the first version called the period after EXEC "EXEC err latched"
+# when that edge had already entered DONE, and put "capture" on the cycle after the
+# capture. The state code is 0 IDLE, 1 EXEC, 2 DONE.
+STATES = {0: "IDLE", 1: "EXEC", 2: "DONE"}
+PHASES = ("IDLE  request", "IDLE  quiet before start", "EXEC  strobes live",
+          "DONE  err latched, not yet captured", "IDLE  q captured, done rises",
+          "IDLE  quiet")
+EXPECT_STATES = ("IDLE", "IDLE", "EXEC", "DONE", "IDLE", "IDLE")
 X0, X1 = 250, 1160
 
 
 def snap(ctx, dut):
     return {
+        "state": ctx.get(dut.state),
         "start": ctx.get(dut.start),
         "w_en": ctx.get(dut.heap.w_en),
         "w_addr": ctx.get(dut.heap.w_addr),
@@ -56,7 +61,7 @@ def snap(ctx, dut):
 
 def run(cmd, a, b):
     """Sample the machine once per clock edge for one command."""
-    dut = M1(boot.build_boot())
+    dut = M1Probe(boot.build_boot())
     sim = Simulator(dut)
     sim.add_clock(1e-6)
     out = []
@@ -172,6 +177,10 @@ def lane(b, top, title, sub, s, ok):
 
 def main():
     ok = run(CMD_CONS, NIL, NIL)
+    # the labels are claims about the machine: check them against the sampled state
+    states = tuple(STATES[v["state"]] for v in ok)
+    assert states == EXPECT_STATES, (states, EXPECT_STATES)
+    assert len(PHASES) == len(EXPECT_STATES)
     no = run(CMD_CONS, CONS_RESERVED, NIL)
 
     # the figure is a claim about the machine: check it before drawing
@@ -193,10 +202,13 @@ def main():
     step = (X1 - X0) / len(PHASES)
     for i, name in enumerate(PHASES):
         cx = X0 + i * step
-        b.append(d.text(cx + step / 2, 100, f"{i + 1}  {name}", 10, d.MUTED,
+        state, _, event = name.partition("  ")
+        b.append(d.text(cx + step / 2, 96, f"{i + 1}  {state}", 10, d.MUTED,
                         anchor="middle", mono=True))
+        if event:
+            b.append(d.text(cx + step / 2, 108, event, 7.5, d.MUTED, anchor="middle"))
         if i:
-            b.append(d.line(cx, 108, cx, 790, "#e2e8f0", 1, marker=False))
+            b.append(d.line(cx, 114, cx, 790, "#e2e8f0", 1, marker=False))
 
     lane(b, 130, "CONS  NIL, NIL", "0x20000, 0x20000   \u2192   obj 0x100CF, hp 207 "
                                    "\u2192 208", ok[1:6], True)
@@ -209,9 +221,10 @@ def main():
                              "hp never changes.", 11, INK))
     b.append(d.text(40, 820, "err rises one edge before done, so a host that waits "
                              "for done always reads a settled error.", 11, INK))
-    b.append(d.text(40, 840, "the five periods are IDLE, EXEC, EXEC, DONE, IDLE as "
-                             "sampled; err is latched on the edge that leaves EXEC and "
-                             "done rises on the edge that leaves DONE", 9, d.MUTED))
+    b.append(d.text(40, 840, "the periods are " + ", ".join(EXPECT_STATES) +
+                             " as sampled from the machine's own state; err is latched on "
+                             "the edge that leaves EXEC, q is captured on the edge that "
+                             "leaves DONE, and done rises after that capture", 9, d.MUTED))
     b.append(d.text(40, 856, "amaranth simulator output; the script asserts every value "
                              "drawn here", 9, d.MUTED))
 

@@ -26,18 +26,39 @@ HP = 207                                  # the heap top after the boot image
 INTERESTING = 0x100CF                      # the one word whose answers differ
 
 
+def dereferenceable(word):
+    """Whether DEREF would accept this word, which is not the same as being live.
+
+    is_live answers "is this pointer dead"; the command also has to be handed
+    something it can follow. An immediate is live - it is a value, not a stale
+    pointer - and DEREF refuses it, because a fixnum has nothing to read.
+    """
+    O = F.O
+    kind = (word >> O.TAG_SHIFT) & 0b11
+    if kind == O.TAG_CONS:
+        return True
+    if kind == O.TAG_SYMBOL:
+        return not ((word >> 15) & 1)
+    return False
+
+
 def row_of(word, what, ok, live):
     """The verdicts at both heap tops, plus the sentence the three imply."""
     try:
         next_live = F.O.is_live(word, HP + 1) if ok else False
     except F.O.InvalidObject:
         next_live = False
+    follows = ok and dereferenceable(word)
     if not ok:
         shows = "not an encoding: refused on the bits alone"
-    elif live:
-        shows = "well formed and followable"
-    elif next_live:
+    elif follows and live:
+        shows = "well formed, live, and DEREF accepts it"
+    elif follows and next_live:
         shows = "the boundary: well formed, and follows once hp passes it"
+    elif follows:
+        shows = "well formed and dead: DEREF refuses it"
+    elif live:
+        shows = "well formed and live, but an immediate: no pointer to follow"
     else:
         shows = "well formed, nothing to follow"
     return word, what, ok, live, next_live, shows
@@ -58,7 +79,7 @@ def main():
     assert len(boundary) == 1, "the boundary word must be in the table"
     assert boundary[0][2] and not boundary[0][3] and boundary[0][4], boundary[0]
     assert any(r[2] and not r[3] and not r[4] and "FUNCTION" in r[1] for r in rows), \
-        "a function must be shown well formed and never followable"
+        "a function must be shown well formed and never dereferenceable"
     for word, what, ok, live, next_live, _ in rows:
         assert live <= ok and next_live <= ok, f"{what}: live implies well formed"
 

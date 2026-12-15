@@ -2,9 +2,9 @@
 
 The 207 rows are not storage that happens to be full. They are 26 property
 lists laid down by one bump pointer, in table order, each block being its name
-characters followed by its PLIST cells. Every cdr points at the next row; the
-only links that travel are the 26 car pointers from each symbol's PLIST cell
-back to its name list.
+characters followed by its PLIST cells. Each cdr points at the next row of the
+same property list and the last one holds NIL; the only links that travel are the
+26 car pointers from each symbol's PLIST cell back to its name list.
 
 What the picture has to make obvious: the blocks are contiguous and owned, the
 name list is shared by the PLIST through that one back pointer, and 207 is a
@@ -190,8 +190,9 @@ def cutaway(y):
                     INK, anchor="middle", mono=True))
     b.append(d.rect(nx + char_w + nw * 5 / 144, ny, nw * 11 / 144, 26, "#f8fafc",
                     "#94a3b8", rx=0, sw=0.8))
-    b.append(d.text(nx, ny + 38, "128 characters at 8 bits, high byte first", 8,
-                    d.MUTED))
+    b.append(d.text(nx, ny + 38,
+                    "16 characters at 8 bits in 128 bits, character 0 lowest; "
+                    "low byte first", 8, d.MUTED))
     b.append(d.text(nx + nw, ny + 38, "len 132:128, reserved 143:133", 8, d.MUTED,
                     anchor="end"))
 
