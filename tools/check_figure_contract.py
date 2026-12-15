@@ -28,7 +28,7 @@ from lisp15 import m1  # noqa: E402
 
 ARCH = os.path.join(HERE, "..", "docs", "arch")
 
-# code: (region, architectural effect, what lands in q, error)
+# code: (region, architectural effect, what the command captures, error)
 COMMANDS = {
     0: ("-", "nothing", "-", "-"),
     1: ("heap", "writes {a,b} at hp", "obj = 0x10000|hp, hp+1", "HEAP_FULL, INVALID"),
@@ -70,8 +70,8 @@ COVERED_BY = {
 
 # Gaps accepted on purpose, with the reason they are not tested yet.
 KNOWN_GAPS = {
-    0: "no architectural effect; the strobe checks in CONS-X and CONS-Y "
-       "already prove that unrelated commands touch nothing",
+    0: "no architectural effect; the direct evidence is the sweep in "
+       "figures_model.command_sweep, which observes no strobe for NOP in any context",
     9: "region reserved for M7; only the read path exists, and it returns the "
        "zero-filled initial value",
     10: "region reserved for M7; same as READ_RBUF",
@@ -132,16 +132,22 @@ def main():
     print()
     print("error codes: " + ", ".join(f"{k} {v}" for k, v in ERRORS.items()))
 
+    well_formed = 0
     for name in FIGURES:
         path = os.path.join(ARCH, name)
         if not os.path.exists(path):
             problems.append(f"figure {name} is missing")
             continue
         try:
-            ET.parse(path)
+            root = ET.parse(path).getroot()
         except ET.ParseError as exc:
             problems.append(f"figure {name} is not valid XML: {exc}")
-    print(f"figures: {len(FIGURES)} present and well formed")
+            continue
+        if not root.tag.endswith("svg"):
+            problems.append(f"figure {name} parses but is not an SVG document")
+            continue
+        well_formed += 1
+    print(f"figures: {well_formed} of {len(FIGURES)} parse as SVG")
 
     if KNOWN_GAPS:
         print()

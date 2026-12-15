@@ -178,18 +178,20 @@ def test_a_failed_synthesis_publishes_no_manifest(tmp_path):
     real = shutil.which("yosys")
     assert real, "these tests need the real yosys for amaranth's own conversion"
     failing = tmp_path / "bin" / "yosys"
-    # the failing branch writes a partial netlist first, which is what a yosys run that
-    # dies after write_verilog leaves behind - and a marker, so the test can show the
-    # failure path was reached rather than some earlier error
+    # The failing branch writes to the destination the producer asked for - parsed out of
+    # the yosys script, not hard-coded - and records it. A stub that always writes the same
+    # path would prove only that the stub ran, not that the producer asked for that path:
+    # a producer that wrote the final netlist directly would still pass.
     failing.write_text("#!/bin/sh\n"
-                       'for a in "$@"; do\n'
-                       '  case "$a" in *synth_ecp5*)\n'
-                       "    echo 'module top(); /* partial */ endmodule' > "
-                       "build/m1_netlist.v.partial\n"
-                       "    touch build/stub_ran\n"
-                       '    echo "fake: synthesis failed" >&2\n'
-                       "    exit 1;; esac\n"
-                       "done\n"
+                       'case "$*" in *synth_ecp5*)\n'
+                       '  rest=${*#*write_verilog }\n'
+                       '  dest=${rest%%;*}\n'
+                       "  echo 'module top(); /* partial */ endmodule' > $dest\n"
+                       "  echo $dest > build/stub_dest\n"
+                       "  touch build/stub_ran\n"
+                       '  echo "fake: synthesis failed" >&2\n'
+                       "  exit 1;;\n"
+                       "esac\n"
                        f'exec "{real}" "$@"\n')
     failing.chmod(0o755)
 
@@ -199,6 +201,9 @@ def test_a_failed_synthesis_publishes_no_manifest(tmp_path):
                          capture_output=True, text=True)
     assert run.returncode != 0, run.stdout
     assert (tmp_path / "build" / "stub_ran").exists(), "the stub never reached the failure"
+    wrote = (tmp_path / "build" / "stub_dest").read_text().strip()
+    assert wrote == "build/m1_netlist.v.partial", \
+        f"the producer asked yosys to write {wrote}, not a partial file"
     assert not (tmp_path / "build" / "m1_netlist.v").exists(), "a failed run left a netlist"
     assert not (tmp_path / "build" / "m1_netlist.v.partial").exists(), \
         "a failed run left its partial output behind"
@@ -223,7 +228,7 @@ def test_plane_rule_is_the_rtl_rule():
         assert (fetched["err"] == ERR_OK) == pointer, (hex(word), what, fetched)
 
 
-def probe(cmd, a=0, b=0, sp=None):
+def probe(cmd, a=0, b=0, sp=None, q=None):
     """Run one command and sample the strobes it asserts and what it captured."""
     dut = M1(IMG)
     sim = Simulator(dut)
@@ -237,6 +242,8 @@ def probe(cmd, a=0, b=0, sp=None):
         ctx.set(dut.b, b)
         if sp is not None:
             ctx.set(dut.sp, sp)
+        if q is not None:
+            ctx.set(dut.q, q)          # a seed, so "held" and "captured" differ
         await ctx.tick()
         ctx.set(dut.start, 1)
         await ctx.tick()
@@ -249,6 +256,7 @@ def probe(cmd, a=0, b=0, sp=None):
         out["err"] = ctx.get(dut.err)
         await ctx.tick()
         out["q"] = ctx.get(dut.q)
+        out["sp"] = ctx.get(dut.sp)
 
     sim.add_testbench(bench)
     sim.run()
@@ -279,6 +287,14 @@ def test_the_command_table_is_the_machines_behaviour():
     assert read["stack_r_en"] == 1 and read["stack_r_addr"] == 5, read
     popped = probe(CMD_POP, a=5, sp=1)
     assert popped["stack_r_en"] == 1 and popped["stack_r_addr"] == 0, popped
+
+    # an empty POP: the wrapped low bits of sp-1, STACK_EMPTY, and q and sp held - all in
+    # one transaction, with q seeded so a capture would be visible
+    empty = probe(CMD_POP, a=5, sp=0, q=0x12345)
+    assert empty["stack_r_en"] == 1 and empty["stack_r_addr"] == 511, empty
+    assert empty["err"] == 3, empty                       # STACK_EMPTY
+    assert empty["q"] == 0x12345, empty                  # nothing captured
+    assert empty["sp"] == 0, empty                       # nothing popped
 
     # ATOM: NIL for a cons, T for every other valid object
     cons = O.cons(206)                     # a pointer to a live row, not a packed cell
@@ -452,10 +468,22 @@ def test_the_legality_checks_fail_when_liveness_is_wrong():
     with pytest.raises(AssertionError, match="live at hp"):
         rl.claims(rows, live=ignores_the_heap_top)
 
+    def answers_malformed_above_only(word, hp):
+        """Correct on malformed words at the boot top, wrong at the next one."""
+        try:
+            return O.is_live(word, hp)
+        except O.InvalidObject:
+            if hp == rl.HP:
+                raise                     # correct at the boot top
+            return True                   # silently answers above it
+
+    with pytest.raises(AssertionError, match=f"hp {rl.HP + 1}"):
+        rl.claims(rows, live=answers_malformed_above_only)
+
 
 def test_boot_image_claims():
     """FIG-07 - the image is 26 owned blocks laid down by one bump pointer
-    Claims: blocks tile 0..206, every cdr is the next row, all 26 travelling links point at a name list, and CAR decodes end to end
+    Claims: blocks tile 0..206, every cdr that is a cons points at the next row, each block's name characters chain and end in NIL, all 26 travelling links point at a name list, and CAR decodes end to end
     """
     data = F.boot_rows()
     assert data["hp"] == 207
@@ -466,7 +494,7 @@ def test_boot_image_claims():
         assert o["start"] == at, o
         at += o["length"]
     assert at == data["hp"]
-    # every cdr in the image is the next row: one bump pointer, no patch-ups
+    # every cdr that is a cons points at the next row: one bump pointer, no patch-ups
     for r in data["rows"]:
         if r["cdr_kind"] == "cons":
             assert O.payload(r["cdr"]) == r["row"] + 1
@@ -475,6 +503,12 @@ def test_boot_image_claims():
     for arc in data["arcs"]:
         owner = next(o for o in owners if o["start"] == arc["dst"])
         assert owner["start"] < arc["src"] < owner["start"] + owner["length"]
+    for o in owners:                        # each name list chains and stops at NIL
+        end = o["start"] + len(o["name"])
+        for r in range(o["start"], end):
+            row = data["rows"][r]
+            want = O.cons(r + 1) if r + 1 < end else O.NIL
+            assert row["cdr"] == want, (o["name"], r, hex(row["cdr"]))
     assert data["car_kinds"] == {"character": 119, "symbol": 45, "cons": 26,
                                  "fixnum": 16, "nil": 1}
     assert sum(data["car_kinds"].values()) == 207
@@ -647,22 +681,49 @@ def test_trace_markers_sit_on_the_sampled_events():
     # their own edges, and the start row is drawn high in the EXEC period
     svg_root = ET.fromstring(svg("m1-traces.svg"))
     ns = "{http://www.w3.org/2000/svg}"
-    shades = [(float(el.get("x")), float(el.get("width")))
+    accepted, refused = rt.LANE_TOPS
+
+    def bounds(top):
+        """The vertical extent the trace's own geometry gives one lane."""
+        last_row = top + 72 + 6 * rt.ROW
+        return top + 40, last_row + 12
+
+    shades = [(float(el.get("x")), float(el.get("y")), float(el.get("width")),
+               float(el.get("height")))
               for el in svg_root.iter(ns + "rect")
               if el.get("fill") == "#fff7ed" and el.get("stroke") == "none"]
     assert len(shades) == 1, shades
-    sx, sw = shades[0]
+    sx, sy, sw, sh = shades[0]
+    shade_top, shade_bottom = bounds(accepted)
     assert abs(sx - (rt.X0 + strobe_i * step)) < 1.0 and abs(sw - step) < 1.0, shades
+    # the shade belongs to the lane that strobes, and covers that lane's rows exactly:
+    # moving it into the refused lane, or shortening it, has to fail here
+    assert abs(sy - shade_top) < 1.0 and abs(sh - (shade_bottom - shade_top)) < 1.0, shades
+    assert sy > accepted and sy + sh < refused, shades
 
-    dashes = [(float(el.get("x1")), float(el.get("y1")), el.get("stroke"))
+    dashes = [(float(el.get("x1")), float(el.get("y1")), float(el.get("x2")),
+               float(el.get("y2")), el.get("stroke"))
               for el in svg_root.iter(ns + "line") if el.get("stroke-dasharray")]
-    for top in rt.LANE_TOPS:
-        hits = [d for d in dashes if abs(d[1] - (top + 40)) < 0.5]
-        assert len(hits) == (2 if top == rt.LANE_TOPS[1] else 1), (top, hits)
+    for top in (accepted, refused):
+        top_edge, bottom_edge = bounds(top)
+        hits = [d for d in dashes if abs(d[1] - top_edge) < 0.5]
+        assert len(hits) == (2 if top == refused else 1), (top, hits)
+        for x1, _y1, x2, y2, _c in hits:                 # vertical, and spanning the lane
+            assert abs(x2 - x1) < 0.5 and abs(y2 - bottom_edge) < 0.5, (top, x1, x2, y2)
         assert any(abs(h[0] - (rt.X0 + done_i * step)) < 1.0 for h in hits), (top, hits)
-        if top == rt.LANE_TOPS[1]:
-            assert any(abs(h[0] - (rt.X0 + err_i * step)) < 1.0 and h[2] == "#b91c1c"
+        if top == refused:
+            assert any(abs(h[0] - (rt.X0 + err_i * step)) < 1.0 and h[4] == "#b91c1c"
                        for h in hits), hits
+
+    # the waveform itself: the high segment of the start row must span the EXEC period,
+    # so flattening the line while leaving the dots cannot pass
+    segments = [(float(el.get("x1")), float(el.get("y1")), float(el.get("x2")))
+                for el in svg_root.iter(ns + "line")]
+    for top in (accepted, refused):
+        base = top + 72
+        want = (rt.X0 + strobe_i * step + 2, base - 10, rt.X0 + (strobe_i + 1) * step - 2)
+        assert any(abs(a - want[0]) < 1 and abs(b - want[1]) < 1 and abs(c - want[2]) < 1
+                   for a, b, c in segments), (top, want)
 
     dots = [(round(float(el.get("cx"))), round(float(el.get("cy"))))
             for el in svg_root.iter(ns + "circle")]

@@ -19,7 +19,9 @@ sys.path.insert(0, HERE)
 import render_diagrams as d          # noqa: E402
 import figures_model as F            # noqa: E402
 
-OUT = os.path.join(HERE, "..", "docs", "arch")
+OUT = os.environ.get("LISP15_FIGURE_OUT") or os.path.join(HERE, "..", "docs", "arch")
+# the panel gate points this at a temporary directory so it can compare a render with
+# the committed bytes without writing into the working tree
 
 GREEN, RED = "#15803d", "#b91c1c"
 HP = 207                                  # the heap top after the boot image
@@ -152,9 +154,11 @@ def main():
             "Only 0x100CF changes answer down the page: well formed at both heap tops, "
             "dereferenceable only once hp has passed it."]):
         b.append(d.text(40, y + 50 + i * 22, "\u2022  " + s, 11, d.INK))
-    b.append(d.text(40, H - 18, "rows, decodings and verdicts come from "
+    b.append(d.text(40, H - 18, "words and verdicts at the boot heap top come from "
                                 "tools/figures_model.py, which asserts them before "
-                                "drawing; the whole domain is the word plane",
+                                "drawing; the second top and the pointer-kind term are "
+                                "derived here and checked against the predicate in "
+                                "claims(); the whole domain is the word plane",
                     10, d.MUTED))
 
     os.makedirs(OUT, exist_ok=True)

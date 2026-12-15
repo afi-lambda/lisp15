@@ -80,7 +80,7 @@ def inputs(root=None):
 
 
 def verify_provenance(path=NETLIST, root=None, manifest=None):
-    """The netlist is only evidence if this build produced it, and this manifest is complete.
+    """A digest-consistency check: the manifest names the inputs and the netlist on disk.
 
     tools/synth_m1.py writes build/m1_synth.inputs beside the log, after a successful
     synthesis: a digest of every RTL source, of its own wrapper, and of the netlist it
@@ -88,6 +88,10 @@ def verify_provenance(path=NETLIST, root=None, manifest=None):
     present - an empty or truncated manifest binds nothing, so it is refused rather than
     trusted - and every digest has to match the file on disk, the netlist itself
     included, so a replaced netlist or an edited source cannot be counted as evidence.
+
+    What it establishes is consistency between the manifest, the listed repository files
+    and the netlist's bytes. It does not establish which toolchain ran, and it does not
+    prove that the listed sources are the bytes yosys read if one changed during the run.
     """
     root = os.path.abspath(root or ROOT)
     path = os.path.abspath(path)
@@ -368,9 +372,10 @@ def boot_rows():
 
     # The name list and the property list are two lists per symbol, and both are checked:
     # the name characters chain into each other and stop at NIL, and the PLIST chain - which
-    # is reached through the PNAME cell's car pointer and runs from the symbol's record -
-    # stops at NIL as well. Adjacency alone says "the next cdr is the next row"; it does not
-    # say a list stops, and a block is not a list.
+    # starts at the pointer in the symbol's record and runs by cdr, in the opposite
+    # direction to the travelling car links - stops at NIL as well. Adjacency alone says
+    # "the next cdr is the next row"; it does not say a list stops, and a block is not a
+    # list.
     for o in owners:
         end = o["start"] + len(o["name"])            # one past the last name character
         for r in range(o["start"], end):

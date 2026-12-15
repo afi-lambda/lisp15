@@ -668,3 +668,33 @@ is a cons points at the next row, each block's name characters chain and end in 
 every PLIST chain ends in NIL - a block is not a list, and one row per block ends its name
 list early. All three are now written as what is checked, and the name-list termination is
 now checked rather than only described.
+
+## Round ten
+
+The tenth review found three more, all in the checks I had just rewritten. The pattern is
+worth recording: each round I fixed the claim and left the check one step short of the
+claim.
+
+- the panel gate compared the render with **the working tree it started from**, then
+  reported it "reproduces the committed bytes". An uncommitted renderer edit and its
+  regenerated SVG agree with each other and disagree with HEAD; the gate could not see
+  that. It now renders into a temporary directory - the renderers honour
+  `LISP15_FIGURE_OUT` - and compares the bytes with `git show HEAD:docs/arch/<name>`. It
+  also cannot overwrite a dirty panel, which the old shape did before failing.
+- FIG-15's stub wrote a hard-coded path, so it proved the stub ran and not that the
+  producer asked for a partial file. It now parses the destination out of the yosys
+  script and records it. Checked by mutating the producer to write the final path: the
+  test fails with `the producer asked yosys to write build/m1_netlist.v`.
+- FIG-13 read the shade's `x` and `width` but not its `y` or height, so the shade could be
+  moved into the refused lane; it read `x1`/`y1` of the markers but not their other ends,
+  so a diagonal marker passed; and it checked the start row's dots, not its segments, so a
+  flattened waveform passed. All three are read now, and the drawn lane bounds come from
+  the renderer's own geometry.
+- also: both renderers now assert the refused lane's error is still 4 when `done` rises
+  (an error that pulsed in DONE and cleared at completion passed before), the bench checks
+  `done` low before the capture edge and high on it, the trace's first period is labelled
+  quiet because the operands are presented in the second, the command panel's third frame
+  names the edge leaving DONE rather than an action inside it, the legality verdict at the
+  second heap top is described as a wiring check and the footer credits the renderer, and
+  the empty-stack POP is now probed in one transaction with `q` seeded (`sp = 0`, address
+  511, `STACK_EMPTY`, `q` and `sp` held).

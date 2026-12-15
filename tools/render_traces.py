@@ -30,7 +30,9 @@ import render_diagrams as d  # noqa: E402
 from lisp15 import boot  # noqa: E402
 from lisp15.m1 import CMD_CONS, M1Probe  # noqa: E402
 
-OUT = os.path.join(HERE, "..", "docs", "arch")
+OUT = os.environ.get("LISP15_FIGURE_OUT") or os.path.join(HERE, "..", "docs", "arch")
+# the panel gate points this at a temporary directory so it can compare a render with
+# the committed bytes without writing into the working tree
 
 NIL = 0x20000            # SYMBOL 0
 CONS_RESERVED = 0x1F0CF  # 01 | row 207 with bits 15:12 set: not an object
@@ -46,7 +48,7 @@ STATES = {0: "IDLE", 1: "EXEC", 2: "DONE"}
 # The events a shared ruler may name are the ones both lanes do. What differs between
 # the lanes - the strobe, the error, what the completion captured - is annotated per
 # lane from that lane's own samples, because one shared phrase was false in one lane.
-PHASES = ("IDLE  request", "IDLE  quiet before start", "EXEC",
+PHASES = ("IDLE  quiet", "IDLE  request, start low", "EXEC",
           "DONE  err settled", "IDLE  done rises", "IDLE  quiet")
 EXPECT_STATES = ("IDLE", "IDLE", "EXEC", "DONE", "IDLE", "IDLE")
 LANE_TOPS = (130, 480)          # accepted lane, then the refused one
@@ -262,8 +264,11 @@ def main():
     assert strobe_periods(ok) == [2], strobe_periods(ok)
     assert strobe_periods(no) == [], strobe_periods(no)
     assert err_edge(ok) is None and err_edge(no) == 3, (err_edge(ok), err_edge(no))
-    # the error settles one edge before the completion, in both lanes' reading
+    # the error settles one edge before the completion - and is still there when done
+    # rises: an error that pulsed in DONE and cleared at completion would pass a check
+    # made only at the first non-zero sample
     assert no[err_edge(no)]["done"] == 0 and no[done_edge(no)]["done"] == 1
+    assert no[done_edge(no)]["err"] == 4, no[done_edge(no)]
     # and the words the markers carry are computed from those same samples
     assert completion(ok) == "done rises; obj and hp capture", completion(ok)
     assert completion(no) == "done rises; nothing captured", completion(no)

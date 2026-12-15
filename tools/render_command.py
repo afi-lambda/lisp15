@@ -31,7 +31,9 @@ from lisp15 import boot, objects as O  # noqa: E402
 from lisp15.m1 import CMD_CONS, CMD_READ_HEAP, M1  # noqa: E402
 import figures_model as F            # noqa: E402
 
-OUT = os.path.join(HERE, "..", "docs", "arch")
+OUT = os.environ.get("LISP15_FIGURE_OUT") or os.path.join(HERE, "..", "docs", "arch")
+# the panel gate points this at a temporary directory so it can compare a render with
+# the committed bytes without writing into the working tree
 
 W, H = 1220, 880
 INK = d.INK
@@ -226,8 +228,10 @@ def _valid(word):
 def command_lane(y, samples, a_word, b_word, accepted, title):
     """Three frames for one command: the request, the guards and strobe, the end."""
     b = [d.text(40, y - 8, title, 10, INK, weight="bold")]
-    done_note = ("done rises; obj and hp capture" if accepted
-                 else "done rises; nothing is captured")
+    # frame three is the result of the edge that leaves DONE: the state is DONE and the
+    # capture has just landed, so the note names the edge, not an action inside the state
+    done_note = ("on the edge leaving DONE: done rises, obj and hp capture" if accepted
+                 else "on the edge leaving DONE: done rises, nothing is captured")
     for i, (t, sub) in enumerate(frames_for(done_note)):
         b += frame(FX[i], y, t, sub)
 
@@ -286,7 +290,8 @@ def read_lane(y, rd):
     """The same three clocks for a read: address in EXEC, data only in DONE."""
     b = [d.text(40, y - 8, f"READ_HEAP {READ_ROW}, the last row of the boot image: "
                            "why DONE exists", 10, INK, weight="bold")]
-    for i, (t, sub) in enumerate(frames_for("done rises; q captures")):
+    for i, (t, sub) in enumerate(frames_for("on the edge leaving DONE: done rises, "
+                                            "q captures")):
         b += frame(FX[i], y, t, sub)
 
     x = FX[0]
@@ -327,7 +332,7 @@ def main():
     assert ok[4]["done"] == 1, ok[4]
     assert no[2]["w_en"] == 0, no[2]
     assert no[3]["err"] == 4 and no[3]["done"] == 0, no[3]
-    assert no[4]["done"] == 1, no[4]
+    assert no[4]["done"] == 1 and no[4]["err"] == 4, no[4]   # still there at completion
     assert no[4]["hp"] == HP0, no[4]
     assert no[4]["obj"] == SENTINEL_OBJ, "the refusal keeps the object it had"
     assert rd[2]["r_en"] == 1 and rd[2]["r_addr"] == READ_ROW, rd[2]

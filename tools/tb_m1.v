@@ -85,8 +85,10 @@ module tb;
     @(negedge clk); start = 0;
     @(negedge clk);                          // EXEC done, DONE entered
     chk(q === 144'h100000000000000000000000000000054, "q changed before capture edge");
+    chk(done === 1'b0, "done high before the capture edge");
     @(negedge clk);                          // capture
     chk(q === 144'hA00000000000045434E45524546464944, "q not captured at edge");
+    chk(done === 1'b1, "done low on the capture edge");
 
     // $fatal, not $finish: this bench is driven by tools/gate_sim.sh, which trusts the
     // simulator's exit status. A bench that printed its failures and exited zero made a

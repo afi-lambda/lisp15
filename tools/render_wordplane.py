@@ -26,7 +26,9 @@ sys.path.insert(0, HERE)
 import render_diagrams as d          # noqa: E402
 import figures_model as F            # noqa: E402
 
-OUT = os.path.join(HERE, "..", "docs", "arch")
+OUT = os.environ.get("LISP15_FIGURE_OUT") or os.path.join(HERE, "..", "docs", "arch")
+# the panel gate points this at a temporary directory so it can compare a render with
+# the committed bytes without writing into the working tree
 
 W, H = 1220, 880
 PX = 1                       # one pixel per word: 512 x 512

@@ -48,10 +48,11 @@ def main():
     ports = [top.clk, top.start, top.cmd, top.a, top.b, top.din,
              top.q, top.obj, top.err, top.hp, top.sp, top.done]
     os.makedirs("build", exist_ok=True)
-    # The old netlist and its manifest go first, before anything that can fail. If this
-    # run does not finish, nothing is left that a later run - or a figure - could mistake
-    # for its output: a failure with an older netlist still on disk used to leave that
-    # file stamped with the new inputs.
+    # The old netlist and its manifest go first, before the conversion and before yosys.
+    # If this run does not finish, nothing is left that a later run - or a figure - could
+    # mistake for its output: a failure with an older netlist still on disk used to leave
+    # that file stamped with the new inputs. (Imports and this directory have already run;
+    # neither can publish anything.)
     netlist, manifest = "build/m1_netlist.v", "build/m1_synth.inputs"
     partial = netlist + ".partial"
     for stale in (netlist, manifest, partial):
@@ -94,8 +95,11 @@ def main():
         sys.exit(1)
     os.replace(partial, netlist)
     # Content-addressed provenance, written only now: a manifest beside a netlist is a
-    # claim that this run produced that file, so it may not be written before the run
-    # has finished and the file is there.
+    # claim that this run produced that file, so it may not be written before the run has
+    # finished and the file is there. The digests are of the repository files as they read
+    # at this moment and of the netlist's bytes; they do not record the toolchain, and a
+    # source edited while yosys was running is caught only in the sense that the digest
+    # would then describe the edited file, not the one the synthesis read.
     digests = {name: hashlib.sha256(open(name, "rb").read()).hexdigest()
                for name in F.inputs()}
     digests[netlist] = hashlib.sha256(open(netlist, "rb").read()).hexdigest()
