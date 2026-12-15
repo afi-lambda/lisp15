@@ -37,8 +37,12 @@ def slug(model):
 EFFORT = {"effort": "high"}
 
 
-def post(model, text, k, effort=None):
+def post(model, text, k, effort=None, max_tokens=None):
     payload = {"model": model, "messages": [{"role": "user", "content": text}]}
+    if max_tokens:
+        # OpenRouter reserves the worst case against the balance before it runs, so an
+        # unbounded completion can be refused on a request this account can easily afford
+        payload["max_tokens"] = max_tokens
     if effort:
         payload["reasoning"] = {"effort": effort}
     body = json.dumps(payload).encode()
@@ -57,6 +61,8 @@ def main(argv):
     ap.add_argument("--models", nargs="*", default=MODELS)
     ap.add_argument("--effort", default=None,
                     help="reasoning effort for models that take it: low, medium, high")
+    ap.add_argument("--max-tokens", type=int, default=16000,
+                    help="completion ceiling; OpenRouter reserves it up front")
     args = ap.parse_args(argv)
 
     text = open(args.prompt).read()
@@ -66,7 +72,7 @@ def main(argv):
     for model in args.models:
         stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
         try:
-            data = post(model, text, k, args.effort)
+            data = post(model, text, k, args.effort, args.max_tokens)
         except urllib.error.HTTPError as e:
             print(model, "HTTP", e.code, e.read().decode()[:300])
             continue
