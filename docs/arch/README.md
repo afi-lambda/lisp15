@@ -37,16 +37,19 @@ before any figure can use them:
 - the field boundaries are checked against the packers, not against a comment:
   `make_cell` must put car in 17:0, `boot.symbol_record` must match every boot
   record, and every name entry must decode back to the symbol it belongs to;
-- the word plane is computed by calling `objects.check` and `objects.is_live`
-  over all 262144 words at two heap tops, and the script refuses to draw unless
-  the four totals are the expected ones and exactly one word changes verdict;
-- the boot figure decodes the image itself: block boundaries must tile 0..206,
-  every cdr but the last of a list must be the next row, every travelling link must land on its own
+- the word plane calls `objects.check` over all 262144 words at two heap tops, and
+  `objects.is_live` on the well formed words that are not immediates - an immediate
+  is a value, so liveness adds nothing and is not asked. The script refuses to draw
+  unless the four totals are the expected ones and exactly one word changes verdict;
+- the boot figure decodes the image itself: block boundaries must tile 0..206, every
+  name character must chain into the next one and end in NIL, every PLIST chain walked
+  from its symbol's record must end in NIL, every travelling link must land on its own
   name-list head, and the five cell counts must sum to 207, or it does not draw;
 - the atlas is a simulator sweep, not a copy of the command table: it runs the
-  sixteen codes over seven operand contexts and asserts that each one strobes the
-  region its own name promises, that DEREF reads both pointer regions and that
-  NOP touches nothing.
+  sixteen codes over seven operand contexts and asserts that each of the seven
+  `READ_*` commands strobes the region its own name promises, that CONS and PUSH
+  write only their own region, that DEREF reads both pointer regions and that NOP
+  touches nothing.
 
 `tools/render_m2.py` is the one figure whose banner is a claim about the world: it
 takes the head-line from the spec's own `status`, so it said "specified, not built"
@@ -54,15 +57,16 @@ while M2 was only a spec and says "built in simulation, not on the board" now. I
 `tools/m2_spec.py`'s checks first and refuses to draw if a derived claim stops
 holding, it takes every class, count, predicate and action from
 `docs/m2/m2-spec.json`, and a spec that claims implementation the module does not have
-fails its own validator.
-Its test forbids the words the spec refuses to claim: no QUOTE cell, no resource
-number, no one-edge timing, no named role for the record's unused bits.
+fails its own validator. Its test forbids the words the spec refuses to claim: no
+QUOTE cell, no resource number, no one-edge timing, no named role for the record's
+unused bits.
 
-`tools/render_command.py` and `tools/render_traces.py` simulate before drawing
-and assert every value they plot: the strobe and its address in EXEC, the
-captured object, the heap top on both lanes, the absent write on the refused
-lane, the edge on which the error lands, and the read's one-clock latency.
-
+`tools/render_command.py` and `tools/render_traces.py` sample the simulator
+themselves - their values do not come through `figures_model` - and assert what they
+sample: the strobe and its address in EXEC, the captured object, the heap top on both
+lanes, the absent write on the refused lane, the error still standing at the completion
+edge, and the read's one-clock latency. Their captions are written by hand; the ones
+that make a checkable claim are checked in `tests/test_figures.py` against the SVG.
 `tests/test_figures.py` closes the last gap: it runs CHECK and DEREF on the
 machine for all sixteen witness words and requires the RTL's answers to match the
 colours in the plane, so the plane is checked against the module and not only

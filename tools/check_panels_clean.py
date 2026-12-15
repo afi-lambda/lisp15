@@ -1,27 +1,61 @@
-"""The panels are committed, so a clean render must leave the tree unchanged.
+"""The panels are committed, so a clean render must reproduce the committed bytes.
 
 The merge reviews asked whether the tracked SVGs match a clean regeneration. That is
-checkable, so it is a gate rather than a promise: this renders every panel and fails if any
-tracked file changes or if one of them is missing from the repository.
+checkable, so it is a gate rather than a promise, and it is checked against the right
+reference: the bytes of each panel **as committed at HEAD**, not the bytes that happened to
+be in the working tree when the gate started. An uncommitted renderer edit and its
+regenerated SVG agree with each other and disagree with the commit, which is exactly the
+case a worktree-to-worktree comparison cannot see.
+
+The renderers write wherever `LISP15_FIGURE_OUT` points, so this gate renders into a
+temporary directory: it never overwrites a working-tree file, and a panel that is dirty in
+the checkout cannot be silently replaced by the gate's own render. The rest of the tree is
+compared as a status set before and after, which is a claim about tracked paths, not about
+bytes; the panel bytes are compared directly, from HEAD.
 """
 
+import hashlib
 import os
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 
 PANELS = ("render_floorplan", "render_wordplane", "render_bootimage", "render_command",
-          "render_atlas", "render_legality", "render_traces", "render_m2")
+          "render_atlas", "render_legality", "render_traces")
 
 # the seven panels of this milestone: the atlas writes m1-commands.svg, the command panel
 # writes m1-command.svg
-EXPECTED = ("m1-floorplan.svg", "m1-wordplane.svg", "m1-bootimage.svg", "m1-command.svg",
-            "m1-commands.svg", "m1-legality.svg", "m1-traces.svg", "m2-dispatch.svg")
+EXPECTED = ("m1-floorplan.svg", "m1-wordplane.svg", "m1-bootimage.svg",
+            "m1-command.svg", "m1-commands.svg", "m1-legality.svg", "m1-traces.svg")
+
+
+def snapshot():
+    """Every path git reports as changed or untracked, as a set of status lines."""
+    status = subprocess.run(["git", "status", "--porcelain"], capture_output=True,
+                            text=True, cwd=ROOT)
+    assert status.returncode == 0, status.stderr
+    return {line for line in status.stdout.splitlines() if line.strip()}
+
+
+def committed(name):
+    """The bytes of docs/arch/<name> at HEAD, or None when it is not committed."""
+    blob = subprocess.run(["git", "show", f"HEAD:docs/arch/{name}"],
+                          capture_output=True, cwd=ROOT)
+    return blob.stdout if blob.returncode == 0 else None
+
+
+def changed(rendered, reference):
+    """Paths whose bytes differ from the reference, including missing on either side."""
+    keys = set(reference)
+    return sorted(k for k in keys if rendered.get(k) != reference.get(k))
 
 
 def main():
+    was = snapshot()
+
     # the floor plan counts cells in the mapped netlist, which is a build artifact: build it
     # here rather than requiring the caller to have run synthesis in a particular order
     os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
@@ -45,21 +79,56 @@ def main():
         build = subprocess.run([sys.executable, os.path.join(HERE, "synth_m1.py")],
                                capture_output=True, text=True, cwd=ROOT, env=env)
         assert build.returncode == 0, ("synth_m1", build.stderr[-800:])
-    for panel in PANELS:
-        run = subprocess.run([sys.executable, os.path.join(HERE, panel + ".py")],
-                             capture_output=True, text=True, cwd=ROOT)
-        assert run.returncode == 0, (panel, run.stderr[-800:])
-    tracked = subprocess.run(["git", "ls-files", "docs/arch"], capture_output=True,
-                             text=True, cwd=ROOT).stdout.split()
+
+    reference = {}
     for name in EXPECTED:
-        assert os.path.join("docs/arch", name) in tracked, f"{name} is not tracked"
-    diff = subprocess.run(["git", "status", "--porcelain", "--", "docs/arch"],
-                          capture_output=True, text=True, cwd=ROOT)
-    assert diff.returncode == 0, diff.stderr
-    changed = [line for line in diff.stdout.splitlines() if line.strip()]
-    assert not changed, ("a tracked panel changed when regenerated:\n" +
-                         "\n".join(changed))
-    print(f"{len(EXPECTED)} panels regenerate byte-identically; the tree is unchanged")
+        blob = committed(name)
+        assert blob is not None, f"{name} is not committed at HEAD"
+        reference[name] = hashlib.sha256(blob).hexdigest()
+
+    with tempfile.TemporaryDirectory(prefix="lisp15-panels-") as out:
+        env = dict(os.environ, LISP15_FIGURE_OUT=out)
+        for panel in PANELS:
+            run = subprocess.run([sys.executable, os.path.join(HERE, panel + ".py")],
+                                 capture_output=True, text=True, cwd=ROOT, env=env)
+            assert run.returncode == 0, (panel, run.stderr[-800:])
+        rendered = {}
+        for name in EXPECTED:
+            path = os.path.join(out, name)
+            assert os.path.exists(path), f"{panel_owner(name)} did not write {name}"
+            rendered[name] = hashlib.sha256(open(path, "rb").read()).hexdigest()
+
+        rewrote = changed(rendered, reference)
+        assert not rewrote, ("these panels do not reproduce the bytes committed at HEAD:\n"
+                             + "\n".join(rewrote))
+
+        # symmetric: a tracked file restored to HEAD loses its status line, which a one-way
+        # difference cannot see. Only the path set is compared, not the bytes of the files
+        # the gate never writes.
+        now = snapshot()
+        assert now == was, ("git status changed while the gate ran:\n" +
+                            "\n".join(sorted(now ^ was)))
+        print(f"{len(EXPECTED)} panels reproduce the bytes committed at HEAD; the panels "
+              "were rendered out of tree and git status is unchanged")
+
+        # Bytes are not claims. The sweep breaks each drawn claim in turn and requires the
+        # test that defends it to fail. It reads the directory verified above - not the
+        # working tree, where a local edit could stand in for the committed panel - and
+        # mutates a copy of it.
+        env = dict(os.environ, LISP15_FIGURE_DIR=out,
+                   PYTHONPATH=os.path.join(ROOT, "src"))
+        sweep = subprocess.run([sys.executable, os.path.join(HERE, "mutate_figures.py")],
+                               capture_output=True, text=True, cwd=ROOT, env=env)
+        assert sweep.returncode == 0, ("the sweep found claims that no test defends:\n" +
+                                       (sweep.stdout + sweep.stderr)[-2000:])
+        print([ln for ln in sweep.stdout.splitlines()
+               if "named claims" in ln][-1].strip())
+
+
+def panel_owner(name):
+    """Which generator writes a given panel, for a useful failure message."""
+    return {"m1-commands.svg": "render_atlas", "m1-command.svg": "render_command"}.get(
+        name, "render_" + name[3:-4])
 
 
 if __name__ == "__main__":

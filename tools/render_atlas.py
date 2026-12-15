@@ -26,7 +26,9 @@ sys.path.insert(0, HERE)
 import render_diagrams as d          # noqa: E402
 import figures_model as F            # noqa: E402
 
-OUT = os.path.join(HERE, "..", "docs", "arch")
+OUT = os.environ.get("LISP15_FIGURE_OUT") or os.path.join(HERE, "..", "docs", "arch")
+# the panel gate points this at a temporary directory so it can compare a render with
+# the committed bytes without writing into the working tree
 
 W, H = 1220, 880
 INK = d.INK
@@ -166,9 +168,10 @@ def main():
                        "after DONE, errors as latched. The sweep asserts that each",
                        8.5, d.MUTED))
     body.append(d.text(40, 848,
-                       "command strobes the region its own name promises, that DEREF "
-                       "reads both pointer regions, and that NOP touches nothing at "
-                       "all.", 8.5, d.MUTED))
+                       "the seven READ commands strobe the region their own names "
+                       "promise, that CONS writes only the heap and PUSH only the "
+                       "stack, that DEREF reads both pointer regions, and that NOP "
+                       "touches nothing at all.", 8.5, d.MUTED))
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, "m1-commands.svg")
     with open(path, "w") as f:

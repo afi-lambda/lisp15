@@ -26,7 +26,9 @@ sys.path.insert(0, HERE)
 import render_diagrams as d          # noqa: E402
 import figures_model as F            # noqa: E402
 
-OUT = os.path.join(HERE, "..", "docs", "arch")
+OUT = os.environ.get("LISP15_FIGURE_OUT") or os.path.join(HERE, "..", "docs", "arch")
+# the panel gate points this at a temporary directory so it can compare a render with
+# the committed bytes without writing into the working tree
 
 W, H = 1220, 880
 PX = 1                       # one pixel per word: 512 x 512
@@ -250,10 +252,12 @@ def main():
                        "memory; where a name lands is the floor plan's business.", 9,
                        d.MUTED))
     body.append(d.text(40, 848,
-                       "computed by tools/figures_model.py: objects.check and "
-                       "objects.is_live over all 262144 words at hp 207 and hp 208; the "
-                       "four totals and the single flipped word are asserted before the "
-                       "figure is written", 8.5, d.MUTED))
+                       "computed by tools/figures_model.py: objects.check over all "
+                       "262144 words at hp 207 and hp 208, and objects.is_live on the "
+                       "well formed words that are not immediates (an immediate is a "
+                       "value, so liveness adds nothing); the four totals and the single "
+                       "flipped word are asserted before the figure is written",
+                       8.5, d.MUTED))
 
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, "m1-wordplane.svg")

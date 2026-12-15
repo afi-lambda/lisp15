@@ -31,7 +31,7 @@ Tests
 
     pytest -q
 
-55 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
+71 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
 runs before every other M1 fixture. From M2 the tests are written first; see
 `docs/TDD.md`.
 
@@ -48,14 +48,15 @@ Synthesis
     mkdir -p build
     PYTHONPATH=src .venv/bin/python tools/synth_m1.py
 
-Current M1: 546 LUT4, 268 FF, 14 EB, 1004 cells, and `tools/check_m1_frozen.py`
-proves the M1 netlist still matches `origin/main` line for line once Amaranth's source
-annotations are stripped. M2 adds CAR and CDR on a five-bit port: 567 LUT4, 269 FF,
-the same 14 EB, 990 cells — 21 LUTs and one register over M1 for two decode cases and
-one field select per command. Heap 8 and stack 3 match the M0-R2 table; the name store
-maps 2 and the microcode and buffers use no DP16KD. Those are counts from the mapped
-netlist, and the figures give no reason for them, because a count is not evidence about how
-a region is built. That projection is what the M10 readback gate exists to check.
+Current M1: 546 LUT4, 268 FF, 14 EB, 1004 cells, and the block RAMs per region
+as the netlist counts them - heap 8, stack 3, names 2, syms 1, none for the
+microcode or the buffers. M2 adds CAR and CDR on a five-bit port: 567 LUT4, 269 FF,
+the same 14 EB, 990 cells - 21 LUTs and one register over M1 for two decode cases
+and one field select per command - and `tools/check_m1_frozen.py` compares the M1
+netlist with the pinned commit once Amaranth's source annotations are stripped.
+Those are results of one synthesis run, not claims about how a region is
+implemented: a primitive count says how many blocks a region maps to and nothing
+about the logic between them, which is why the M10 readback gate exists.
 
 Figures
 
@@ -69,6 +70,7 @@ Figures
     .venv/bin/python tools/render_traces.py
     .venv/bin/python tools/render_m2.py
     .venv/bin/python tools/check_figure_contract.py
+    .venv/bin/python tools/check_panels_clean.py
     .venv/bin/python -m pytest tests/test_figures.py
 
 Eight figures in `docs/arch/`, read in order: the floor plan (seven regions at
@@ -77,10 +79,24 @@ instantiates), the word plane (all 262144 object words coloured by CHECK and
 DEREF, where exactly one cell changes when the heap top moves), the boot image
 (207 rows as 26 owned blocks, the 26 links that travel, and CAR expanded end to
 end), one command in three clocks, all sixteen codes as footprints, the legality
-table as its appendix, the two-command trace, and the M2 dispatch panel, which says on
-its face that M2 has been simulated and not put on a board. Everything in them comes from
-`tools/figures_model.py`, which asserts it against the module, the boot image
-and the mapped netlist before drawing.
+table as its appendix, and the two-command trace.
+
+`tools/check_panels_clean.py` renders all eight out of tree and compares them with
+the bytes committed at `HEAD`. Bytes are not claims - a panel can regenerate exactly
+and still be misread - so the gate then runs `tools/mutate_figures.py` on those same
+rendered bytes: 29 named claims, each broken in one respect and each required to
+make its own test fail. The sweep first establishes that a no-op round-trip through
+the same write path passes, so a kill cannot be the round-trip; a mutation that
+changes nothing is reported as such, not as a kill. It is a floor, not a proof.
+
+The eighth figure is the M2 dispatch panel: it takes its head-line from the spec's
+own `status`, so it says on its face that M2 is simulated and not on a board.
+
+The numbers, words and verdicts in them come from `tools/figures_model.py`, which
+asserts them against the module, the boot image and the mapped netlist before
+drawing. A caption, a subtitle or the placement of a marker is written in the
+renderer, not derived there; the ones that make a checkable claim are checked in
+`tests/test_figures.py`.
 
 Environment
 

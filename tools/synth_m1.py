@@ -1,11 +1,15 @@
 """Synthesis probe for the M1 design: block and LUT counts on LFE5U-25F."""
 
+import hashlib
+import json
+import os
 import subprocess
 import sys
 
 from amaranth import ClockDomain, ClockSignal, Elaboratable, Module, Signal
 from amaranth.back import verilog
 
+import figures_model as F
 from lisp15.m1 import M1
 
 
@@ -43,26 +47,29 @@ def main():
     top = Top()
     ports = [top.clk, top.start, top.cmd, top.a, top.b, top.din,
              top.q, top.obj, top.err, top.hp, top.sp, top.done]
+    os.makedirs("build", exist_ok=True)
+    # The old netlist and its manifest go first, before the conversion and before yosys.
+    # If this run does not finish, nothing is left that a later run - or a figure - could
+    # mistake for its output: a failure with an older netlist still on disk used to leave
+    # that file stamped with the new inputs. (Imports and this directory have already run;
+    # neither can publish anything.)
+    netlist, manifest = "build/m1_netlist.v", "build/m1_synth.inputs"
+    partial = netlist + ".partial"
+    for stale in (netlist, manifest, partial):
+        if os.path.exists(stale):
+            os.remove(stale)
     open("build/m1.v", "w").write(verilog.convert(top, name="top", ports=ports))
     print("wrote build/m1.v")
-    # one yosys run writes the mapped netlist and the statistics that count it, so the
-    # file the figures read is the file this run produced
+    # One yosys run writes the mapped netlist and the statistics that count it. It writes
+    # to a partial file: yosys writes the netlist before the run ends, so a failure after
+    # that point would otherwise leave a complete-looking file at the published path.
     r = subprocess.run(
         ["yosys", "-p", "read_verilog build/m1.v; synth_ecp5 -top top; "
-                       "write_verilog build/m1_netlist.v; stat"],
+                       f"write_verilog {partial}; stat"],
         capture_output=True, text=True,
     )
     out = r.stdout + r.stderr
     open("build/m1_synth.log", "w").write(out)
-    # content-addressed provenance, so a stale netlist is detectable without timestamps
-    import glob
-    import hashlib
-    import json
-    sources = sorted(glob.glob("src/lisp15/*.py")) + ["tools/synth_m1.py"]
-    digests = {p: hashlib.sha256(open(p, "rb").read()).hexdigest() for p in sources}
-    digests["build/m1_netlist.v"] = hashlib.sha256(
-        open("build/m1_netlist.v", "rb").read()).hexdigest()
-    open("build/m1_synth.inputs", "w").write(json.dumps(digests, indent=2) + "\n")
     cells = {}
     in_stat = False
     for line in out.splitlines():
@@ -79,8 +86,24 @@ def main():
             print(f"{name:12s} {cells[name]}")
     print("total cells", sum(cells.values()))
     if r.returncode != 0:
-        print("yosys failed", r.returncode)
+        if os.path.exists(partial):
+            os.remove(partial)
+        print("yosys failed", r.returncode, "- no netlist, no manifest")
         sys.exit(1)
+    if not os.path.exists(partial):
+        print("yosys reported success and wrote no netlist")
+        sys.exit(1)
+    os.replace(partial, netlist)
+    # Content-addressed provenance, written only now: a manifest beside a netlist is a
+    # claim that this run produced that file, so it may not be written before the run has
+    # finished and the file is there. The digests are of the repository files as they read
+    # at this moment and of the netlist's bytes; they do not record the toolchain, and a
+    # source edited while yosys was running is not detected: the digest would then describe
+    # the edited file, not the one the synthesis read.
+    digests = {name: hashlib.sha256(open(name, "rb").read()).hexdigest()
+               for name in F.inputs()}
+    digests[netlist] = hashlib.sha256(open(netlist, "rb").read()).hexdigest()
+    open(manifest, "w").write(json.dumps(digests, indent=2) + "\n")
 
 
 if __name__ == "__main__":

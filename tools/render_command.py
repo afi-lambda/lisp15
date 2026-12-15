@@ -7,10 +7,16 @@ question "what did the refusal leave untouched" is answered by comparison rather
 than by prose. A third lane below is the read: address in EXEC, data only in
 DONE, which is what one clock of memory latency looks like.
 
-Every value drawn comes from the Amaranth simulator, and the script asserts the
-values before drawing: the strobe and its address in EXEC, the captured object
-and the moved heap top on the capture edge, the refused lane writing nothing,
-and err landing one edge before done rises.
+Every value drawn comes from the Amaranth simulator, and the script asserts the values it
+samples: the strobe and its address in EXEC, the absence of a write and of a read strobe
+where the captions say so, the captured object and the moved heap top on the capture edge,
+the refused lane writing nothing and keeping the object it had, and err landing one edge
+before done rises. The captions themselves are written here; the ones that make a
+checkable claim are checked in tests/test_figures.py against the SVG.
+
+The register the lane ends in is checked against the value the lane started from
+- sentinels no command can produce - so a hold and a capture are different
+pictures rather than the same frame twice.
 """
 
 import os
@@ -27,7 +33,9 @@ from lisp15 import boot, objects as O  # noqa: E402
 from lisp15.m1 import CMD_CONS, CMD_READ_HEAP, M1  # noqa: E402
 import figures_model as F            # noqa: E402
 
-OUT = os.path.join(HERE, "..", "docs", "arch")
+OUT = os.environ.get("LISP15_FIGURE_OUT") or os.path.join(HERE, "..", "docs", "arch")
+# the panel gate points this at a temporary directory so it can compare a render with
+# the committed bytes without writing into the working tree
 
 W, H = 1220, 880
 INK = d.INK
@@ -39,9 +47,17 @@ READ_ROW = 206                 # the last row of the boot image
 IMG = boot.build_boot()
 
 BLUE, ORANGE, GREEN, RED = "#2563eb", "#c2410c", "#15803d", "#b91c1c"
-FRAMES = [("1  IDLE", "the request waits; nothing is latched"),
-          ("2  EXEC", "latch, guards, strobe"),
-          ("3  DONE", "done rises")]
+# The lane starts from values no command can produce, so "held" and "written on this
+# edge" are different pictures. Without them a read that exposed q one edge early, or
+# a refusal that cleared obj instead of leaving it, would draw the same frame as the
+# correct machine.
+SENTINEL_Q = (1 << 144) - 1
+SENTINEL_OBJ = 0x3FFFF
+# The latch happens on the edge leaving IDLE: by the time state reads EXEC, the operand
+# is already in a_r/b_r. Naming it as an action performed in EXEC was false.
+FRAMES = [("1  IDLE", "the request waits; it is latched on the edge leaving IDLE"),
+          ("2  EXEC", "guards, and the strobe"),
+          ("3  DONE \u2192 IDLE", "the capture lands on the edge leaving DONE")]
 
 
 def frames_for(done_note):
@@ -81,6 +97,8 @@ def run(cmd, a, b=0):
     out = []
 
     async def bench(ctx):
+        ctx.set(dut.q, SENTINEL_Q)
+        ctx.set(dut.obj, SENTINEL_OBJ)
         await ctx.tick()
         out.append(snap(ctx, dut))          # idle
         ctx.set(dut.start, 0)
@@ -212,8 +230,10 @@ def _valid(word):
 def command_lane(y, samples, a_word, b_word, accepted, title):
     """Three frames for one command: the request, the guards and strobe, the end."""
     b = [d.text(40, y - 8, title, 10, INK, weight="bold")]
-    done_note = ("done rises; obj and hp capture" if accepted
-                 else "done rises; nothing is captured")
+    # frame three is the result of the edge that leaves DONE: the sample is taken after that
+    # edge, so the note names the edge rather than an action inside a state
+    done_note = ("on the edge leaving DONE: done rises, obj and hp capture" if accepted
+                 else "on the edge leaving DONE: done rises, nothing is captured")
     for i, (t, sub) in enumerate(frames_for(done_note)):
         b += frame(FX[i], y, t, sub)
 
@@ -238,9 +258,11 @@ def command_lane(y, samples, a_word, b_word, accepted, title):
         b.append(d.text(x + 16, y + 126,
                         f"w_en {samples[2]['w_en']}, err {samples[3]['err']}", 8.5,
                         INK, mono=True))
+    # the highlighted row and its cell come from the samples, not from the operands: the
+    # caption says the strobe wrote here, and "here" has to be what the machine strobed
     b += rows(x + 240, y + 62, 112, samples[2]["hp"],
-              marked=207 if samples[2]["w_en"] else None,
-              mark_word=O.make_cell(a_word, b_word) if samples[2]["w_en"] else None,
+              marked=samples[2]["w_addr"] if samples[2]["w_en"] else None,
+              mark_word=samples[2]["w_data"] if samples[2]["w_en"] else None,
               mark_fill="#fed7aa")
 
     # frame 3: capture. The rows themselves do not need redrawing here; what
@@ -255,7 +277,8 @@ def command_lane(y, samples, a_word, b_word, accepted, title):
         b.append(d.text(x + 150, y + 140, "the heap; this word", 8, d.MUTED))
         b.append(d.text(x + 150, y + 152, "is only a name for it", 8, d.MUTED))
     else:
-        b.append(d.text(x + 150, y + 74, f"obj {samples[4]['obj']}", 9, INK,
+        b.append(d.text(x + 150, y + 74, "obj unchanged", 9, INK, mono=True))
+        b.append(d.text(x + 150, y + 88, f"holds 0x{SENTINEL_OBJ:05X}", 8, d.MUTED,
                         mono=True))
         b += pulse(x + 150, y + 92, "err", [samples[2]["err"], samples[3]["err"]],
                    colour=RED)
@@ -271,7 +294,8 @@ def read_lane(y, rd):
     """The same three clocks for a read: address in EXEC, data only in DONE."""
     b = [d.text(40, y - 8, f"READ_HEAP {READ_ROW}, the last row of the boot image: "
                            "why DONE exists", 10, INK, weight="bold")]
-    for i, (t, sub) in enumerate(frames_for("done rises; q captures")):
+    for i, (t, sub) in enumerate(frames_for("on the edge leaving DONE: done rises, "
+                                            "q captures")):
         b += frame(FX[i], y, t, sub)
 
     x = FX[0]
@@ -283,7 +307,7 @@ def read_lane(y, rd):
     b.append(d.text(x + 16, y + 70, f"r_en 1, address {rd[2]['r_addr']}", 9, INK))
     b.append(d.text(x + 16, y + 86, "the row is being read on this edge", 8.5,
                     d.MUTED))
-    b.append(d.text(x + 16, y + 102, "q still holds the last good value", 8.5,
+    b.append(d.text(x + 16, y + 102, "q still holds the seeded value", 8.5,
                     d.MUTED))
     b.append(d.text(x + 16, y + 126, "one clock of memory latency", 8.5, ORANGE))
     b += rows(x + 240, y + 62, 112, rd[2]["hp"], marked=READ_ROW, read=True)
@@ -311,10 +335,21 @@ def main():
     assert ok[4]["obj"] == CONS_207 and ok[4]["hp"] == HP0 + 1, ok[4]
     assert ok[4]["done"] == 1, ok[4]
     assert no[2]["w_en"] == 0, no[2]
-    assert no[3]["err"] == 4 and no[4]["hp"] == HP0 and no[4]["obj"] == 0, no
+    assert no[3]["err"] == 4 and no[3]["done"] == 0, no[3]
+    assert no[4]["done"] == 1 and no[4]["err"] == 4, no[4]   # still there at completion
+    assert no[4]["hp"] == HP0, no[4]
+    assert no[4]["obj"] == SENTINEL_OBJ, "the refusal keeps the object it had"
     assert rd[2]["r_en"] == 1 and rd[2]["r_addr"] == READ_ROW, rd[2]
+    # "no read strobe yet" and "no write" are claims about the samples before EXEC
+    assert [v["r_en"] for v in rd[:2]] == [0, 0], rd[:2]
+    assert [v["w_en"] for v in rd] == [0] * len(rd), rd
     assert rd[4]["q"] == IMG.heap[READ_ROW], (hex(rd[4]["q"]), hex(IMG.heap[READ_ROW]))
     assert O.cell_car(rd[4]["q"]) == O.integer(boot.OPCODES["NUMBERP"])
+    # "held" and "captured" are distinguishable because the lane starts from sentinels
+    assert [s["obj"] for s in ok[1:4]] == [SENTINEL_OBJ] * 3, ok[1:4]
+    assert [s["obj"] for s in no[1:5]] == [SENTINEL_OBJ] * 4, no[1:5]
+    assert [s["q"] for s in rd[1:4]] == [SENTINEL_Q] * 3, rd[1:4]
+    assert rd[3]["done"] == 0 and rd[4]["done"] == 1, (rd[3], rd[4])
 
     body = d.head(W, H, "One command, three clocks: accepted, refused, and a read",
                   "the same crop at the same edges; every value sampled from the "
@@ -325,15 +360,16 @@ def main():
                          "word must be zero")
     body += read_lane(548, rd)
     body.append(d.text(40, 762,
-                       "Read the two CONS lanes as one picture: the refusal changes "
-                       "exactly three things - no strobe, no obj, hp stays - and err "
-                       "is already settled one edge before done rises, so a host that "
-                       "waits for done never sees a stale error.", 9, d.MUTED))
+                       "Read the two CONS lanes as one picture: the refusal leaves the "
+                       "write, the object and the heap top alone - it does not perform "
+                       "three reversals - and err is already settled one edge before "
+                       "done rises, so a host that waits for done never sees a stale "
+                       "error.", 9, d.MUTED))
     body.append(d.text(40, 780,
-                       "The read lane is the reason the third state exists: the address "
-                       "is latched in IDLE, the strobe asserts in EXEC, and only DONE "
-                       "can capture, because the region answers one clock later.",
-                       9, d.MUTED))
+                       "The read lane is the reason the third state exists: the command "
+                       "is latched on the edge leaving IDLE, the strobe asserts in EXEC, "
+                       "and only DONE can capture, because the region answers one clock "
+                       "later.", 9, d.MUTED))
     body.append(d.text(40, 812,
                        "orange: written on this edge   blue: read on this edge   "
                        "red line: the heap top   green: a guard passing, or done "

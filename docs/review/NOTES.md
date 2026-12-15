@@ -486,3 +486,358 @@ correctly, and fails on the assertion that describes M2's first claim. The earli
 draft of this test failed on `RuntimeError: Cannot add a clock to a running
 simulation` because it created a simulator per transaction; that was fixed before the
 failure above was taken, per `docs/TDD.md` step 2.
+## Round eight, on #5 alone
+
+The eighth review read the branch at `df3a087` and said DO NOT MERGE: the trace
+markers are still placed from the old ruler, the provenance verifier accepts a
+manifest that binds nothing, and two rows of the command table contradict
+`m1.py`. It also named the masked legality assertion and the README's test
+count, and both of those had been on my list already. The three blockers, in
+its order, with each red taken before the fix.
+
+### 2026-12-15 — blocker one, `test_trace_markers_sit_on_the_sampled_events`
+
+Written to check the marker geometry against the samples rather than against
+the labels: it runs both lanes, takes the period index of `w_en`, of the first
+non-zero `err` and of the first high `done` from the machine, then looks for the
+printed marker at that period's x. First red, on the request row:
+
+    >       assert ok[2]["start"] == 1, ok[2]
+    E       AssertionError: {'state': 1, 'start': 0, 'w_en': 1, 'w_addr': 207, ...}
+    E       assert 0 == 1
+
+Reason: **the sample was taken after `start` fell**, so the start row was flat
+in a figure whose subtitle said the request was on the page. The same read shows
+the second half of the finding: `w_en` is high in sample 2, which is the period
+the shade must cover, and it was covering sample 1. The capture marker sat on
+sample 3 in both lanes while `obj` and `hp` move at 4, and the shared ruler said
+"strobes live" over a lane that never strobes.
+
+Fix: the snapshot is taken before `start` falls; the shading, the error marker
+and the completion marker are placed at indices computed from the samples; the
+event words (`strobes`/`no strobe`, `done rises; obj and hp capture`/`done rises;
+nothing captured`, `err latched here`) are computed from the same samples; the
+shared ruler keeps only what holds in both lanes.
+
+### 2026-12-15 — blocker one, second half: `test_command_panel_claims`
+
+The review's point on the command panel was that the lane starts from zero, so a
+refusal that *clears* `obj` and a machine that *holds* it draw the same frame, and a
+read that exposes the row one edge early and holds it through DONE passes as well.
+The test now requires the lane to start from sentinels no command can produce, and
+checks the value in every frame before the completion. First red:
+
+    >       sent_q, sent_obj = rc.SENTINEL_Q, rc.SENTINEL_OBJ
+    E       AttributeError: module 'render_command' has no attribute 'SENTINEL_Q'
+
+Reason: **there was nothing to hold**: `run()` never set `q` or `obj`, so both started
+at 0 and "unchanged" was indistinguishable from "written and then cleared". Fix:
+`SENTINEL_Q = (1 << 144) - 1` and `SENTINEL_OBJ = 0x3FFFF` are set before the request,
+asserted in every pre-completion frame, and the refused lane now says "obj unchanged /
+holds 0x3FFFF" instead of printing a zero it never latched. The frame subtitle also
+moved the latch to the edge leaving IDLE, where it happens, instead of naming it an
+action performed in EXEC.
+
+### 2026-12-15 — blocker two, `test_a_manifest_that_binds_nothing_is_refused` and `test_a_failed_synthesis_publishes_no_manifest`
+
+The review's second blocker was that the verifier checked only the entries the manifest
+happened to contain, so `{}` passed and the panel gate then treated the netlist as
+fresh; and that `synth_m1.py` published the manifest before checking Yosys's exit status,
+so a failed run could stamp an older netlist with the current inputs.
+
+Two reds, in order:
+
+    >       sentinel = F.verify_provenance(netlist, root=tmp_path)
+    E       AttributeError: module 'figures_model' has no attribute 'inputs'
+
+and, once the test could build its own tree:
+
+    >       assert not (tmp_path / "build" / "m1_netlist.v").exists(), "a failed run left a netlist"
+    E       AssertionError: a failed run left a netlist
+
+Reason: the verifier had no notion of a required set, and the producer wrote the manifest
+sixteen lines before it looked at `r.returncode`. The first test drives an empty manifest,
+one missing a source, one missing the netlist entry, a replaced netlist and an edited
+source through the verifier and requires each to be refused; the second runs the producer
+against a stub yosys that fails only the `synth_ecp5` call (amaranth shells out to yosys
+itself, so a blanket stub fails the Verilog conversion first - that was the second red,
+and it was the test that was wrong).
+
+Fix: `figures_model.inputs()` is the single definition of what a synthesis depends on
+(globs `src/lisp15/*.py` plus the wrapper), used by both sides. `verify_provenance` demands
+that the manifest name exactly that set plus the netlist being opened, and then compares
+every digest. `synth_m1.py` removes the old netlist and manifest first, writes the manifest
+only after a zero exit and a netlist on disk, and the panel gate compares the whole tree
+before and after rendering instead of only `docs/arch`, so its docstring is now true.
+
+### 2026-12-15 — blocker three, `test_the_command_table_is_the_machines_behaviour`
+
+The review found two rows of `check_figure_contract.COMMANDS` contradicted by `m1.py`:
+`READ_STACK` claimed to read the frame at `sp-1` (it reads `a_r[:9]`; POP is the one that
+reads `sp-1`), and `ATOM` claimed "T for a cons, else NIL" (the module answers NIL for a
+cons and T for every other valid object). The test written for it derives the region
+column and the error list from the measured sweep and then drives the two address claims:
+
+    >       assert "sp-1" not in C.COMMANDS[CMD_READ_STACK][1]
+    E       AssertionError: assert 'sp-1' not in 'reads the frame at sp-1'
+
+It also caught the test's own first mistake: `make_cell(NIL, NIL)` is a packed cons row,
+not a cons pointer, so ATOM answered T until the operand became `cons(206)`.
+
+Fix: both rows corrected, the region and error columns now cross-checked against the
+sweep on every command, and the script's docstring and success line say what it is - an
+inventory check, with the behavioural comparison in FIG-16. `CONTRACT.md` O10 now
+distinguishes "no result, no pointer moved" from "no strobe": an empty POP raises
+`STACK_EMPTY`, keeps `q` and `sp`, and still asserts `stack.r_en` at address 511, which
+the probe run confirms.
+
+### 2026-12-15 — the two known items, and the checks that passed for the wrong reason
+
+`test_the_legality_checks_fail_when_liveness_is_wrong` (FIG-17) was written to make the
+appendix's masking testable, and was red first:
+
+    >       rl.claims(rows)
+    E       AttributeError: module 'render_legality' has no attribute 'claims'
+
+Reason: there was nothing to call. The only check was `assert live <= ok`, computed after
+both values had been forced false when CHECK failed - it compared the mask with itself,
+which is why the review called it vacuous. The renderer now builds the rows and hands them
+to `claims(rows, live=F.O.is_live)`, which asks the predicate directly: a well formed word
+must be answered at both heap tops with the value printed, and a malformed one must be
+refused by raising. The test drives that function with two broken predicates - one that
+answers every malformed word, one that ignores the heap top - and requires both to fail.
+`dereferenceable()` in the same file was renamed `kind_follows()`, because it is the tag
+test and not the verdict it claimed to be.
+
+Three other checks in this file were the same shape of mistake, and are fixed here rather
+than listed: FIG-06 searched the legality SVG for `0x20020` followed by `FUNCTION` in one
+string when the word and its decoding are separate text elements, so it could not fail;
+FIG-L01 asserted only that a CHECK dot existed, not that its colour was the predicate's
+answer; and FIG-12 claimed that "no cell shows a region the sweep did not observe", which
+it never checked. Rows are now parsed word-by-word, the CHECK dot is compared with
+`objects.check`, and FIG-12 claims only the names counting.
+
+`README.md` said 52 tests; the head has 58, and the paragraph that explained the block
+counts invented a reason for the name store and called the microcode LUTRAM, none of
+which a primitive count establishes. Both are rewritten as results.
+
+## Round nine, and what it found in my own gates
+
+The ninth review read `16964c0` and said DO NOT MERGE again. Three of its four blockers
+are defects in the gates I had just strengthened, and the first is the worst of them:
+`tools/tb_m1.v` printed `GATE SIM FAILURES` and then called `$finish`, so
+`tools/gate_sim.sh` exited zero on a failing check. Every "GATE SIM OK" quoted before this
+round was true only because the checks happened to pass; nothing in the shell would have
+noticed if they had not.
+
+### 2026-12-15 — the independent gate can fail
+
+The testbench now ends in `$fatal(1, ...)` on the failure branch and `$finish` on the
+success branch. Proved by mutation, in a copy of the tree with `HP after reset` changed
+from 207 to 208:
+
+    $ sh tools/gate_sim.sh ; echo exit=$?
+    %Error: GATE SIM FAILURES: 1
+    exit=134
+
+and the unmutated tree still prints `GATE SIM OK` with exit 0. Two checks in that bench
+were the same shape as the ones this project keeps finding: the dangling `DEREF` compared
+`q` with the row it would have returned, and the live `DEREF` ran straight after a
+`READ_HEAP` of the same row, so a `DEREF` that never captured looked identical to one that
+did. Both now seed `q` with row 0, whose contents differ, and require it either unchanged
+or changed to row 207.
+
+### 2026-12-15 — the panel gate compares bytes, not status codes
+
+It took a set of porcelain lines and compared `after - before`, so an SVG that was already
+` M` could be overwritten with different bytes and stay ` M`. It now hashes the seven
+panels before and after and requires identical bytes, and takes that baseline before the
+synthesis subprocess. Caught immediately: with the new captions in place the gate failed
+on the three panels it had not yet been given, which is the check working rather than the
+check being in the way.
+
+### 2026-12-15 — the producer publishes nothing it did not finish
+
+`synth_m1.py` converted to Verilog before removing the old artifacts, and Yosys wrote the
+netlist directly to the published path, so a failure after `write_verilog` could leave a
+complete-looking file. The old pair is now removed before anything that can fail, Yosys
+writes `build/m1_netlist.v.partial`, and the netlist is renamed into place only after a
+zero exit; the manifest is still written last. `figures_model.inputs()` also lists
+`tools/figures_model.py`, which the producer imports: a rule that changes there changes
+what gets built. The negative test now seeds the old pair, has the stub write a partial
+file, and requires a marker to prove the failure path was reached.
+
+### 2026-12-15 — the tests that named a defect but could not reach it
+
+- FIG-17's `answers_malformed` returned `True` for every word, so it failed on the well
+  formed but dead boundary word before any malformed word was probed; it now delegates on
+  valid input and answers only malformed words, and the diagnostic is matched.
+- FIG-13 checked text positions, not the drawing. It now reads the shade rectangle, both
+  dashed marker lines and the height of the `start` row out of the SVG and compares them
+  with the samples.
+- FIG-16 did not check the prose it pairs with the RTL, so "reads row 0" for READ_STACK
+  would have passed; the two corrected rows are now compared by exact string, and the
+  error lists by set equality rather than containment.
+- the appendix probes malformed words at both heap tops.
+
+### Captions narrowed again
+
+The trace footer said start, `w_en` and `done` "line up" and that err rises before done in
+both lanes; only the refused lane's err rises. The command panel said the refusal "changes
+exactly three things", which describes reversals, and that `q` holds "the last good value"
+when it holds a seeded sentinel; and it put the latch in IDLE. The boot figure claimed
+adjacency of every cdr and NIL termination, when the checked property was: every cdr that
+is a cons points at the next row, each block's name characters chain and end in NIL, and
+every PLIST chain ends in NIL - a block is not a list, and one row per block ends its name
+list early. All three are now written as what is checked, and the name-list termination is
+now checked rather than only described.
+
+## Round ten
+
+The tenth review found three more, all in the checks I had just rewritten. The pattern is
+worth recording: each round I fixed the claim and left the check one step short of the
+claim.
+
+- the panel gate compared the render with **the working tree it started from**, then
+  reported it "reproduces the committed bytes". An uncommitted renderer edit and its
+  regenerated SVG agree with each other and disagree with HEAD; the gate could not see
+  that. It now renders into a temporary directory - the renderers honour
+  `LISP15_FIGURE_OUT` - and compares the bytes with `git show HEAD:docs/arch/<name>`. It
+  also cannot overwrite a dirty panel, which the old shape did before failing.
+- FIG-15's stub wrote a hard-coded path, so it proved the stub ran and not that the
+  producer asked for a partial file. It now parses the destination out of the yosys
+  script and records it. Checked by mutating the producer to write the final path: the
+  test fails with `the producer asked yosys to write build/m1_netlist.v`.
+- FIG-13 read the shade's `x` and `width` but not its `y` or height, so the shade could be
+  moved into the refused lane; it read `x1`/`y1` of the markers but not their other ends,
+  so a diagonal marker passed; and it checked the start row's dots, not its segments, so a
+  flattened waveform passed. All three are read now, and the drawn lane bounds come from
+  the renderer's own geometry.
+- also: both renderers now assert the refused lane's error is still 4 when `done` rises
+  (an error that pulsed in DONE and cleared at completion passed before), the bench checks
+  `done` low before the capture edge and high on it, the trace's first period is labelled
+  quiet because the operands are presented in the second, the command panel's third frame
+  names the edge leaving DONE rather than an action inside it, the legality verdict at the
+  second heap top is described as a wiring check and the footer credits the renderer, and
+  the empty-stack POP is now probed in one transaction with `q` seeded (`sp = 0`, address
+  511, `STACK_EMPTY`, `q` and `sp` held).
+
+## Round eleven
+
+Smaller again, and all in the same direction: the check stopped one field short of the
+claim.
+
+- FIG-13 read the start segment's `y1` and not its `y2`, so a diagonal segment passed, and
+  it discarded the `y` of every annotation label, so a label could move into the other
+  lane. Both are checked now.
+- FIG-L01 read the disc's fill and not the digit printed inside it; `dot()` could print
+  "0" on a green disc. It checks both, and against independent expectations for all
+  sixteen witnesses rather than eight.
+- `render_legality.claims()` unpacked the pointer-kind term as `_f` and never read it,
+  while the footer credited `claims()` with checking it. It recomputes the term from the
+  tags now, so a table that calls a symbol a function fails.
+- FIG-15's stub could record a destination without having written it; it now quotes the
+  path, checks the write with `test -s`, and only then marks the run.
+- the panel gate's rest-of-tree check was one-way; it is a status set compared both ways,
+  and the success line says the panels were rendered out of tree rather than that the gate
+  wrote nothing at all (a cold run does write under `build/`).
+- the contract checker accepted `<notsvg/>` and any namespaced root; it requires the SVG
+  namespace, and an error code needs a name rather than a key.
+- "NOP touches nothing at all" is now a measured claim: the sweep requires NOP to hold
+  `q`, `obj`, `hp` and `sp`, not only to assert no strobe.
+- the command panel's third frame says `3 DONE -> IDLE` because the capture lands on that
+  edge, and the read lane's "no read strobe yet" and "no write" are asserted over the
+  samples they describe.
+- the trace's "obj stays blank and hp never changes" is asserted over the whole refused
+  lane rather than one sample, and the redundant `done` comparison is gone.
+- `synth_m1.py` now says a mid-run source edit is *not detected*, which is the truth.
+
+## Round twelve - the sweep
+
+The last two rounds found nothing wrong with the machine and everything wrong with checks
+that read the field next to the one the claim is about. So the checks are now asked to fail
+against a list of exactly those mistakes, instead of waiting for a reader to think of the
+next one: `tools/mutate_figures.py` breaks one drawn claim at a time in the committed SVG,
+runs the single test that defends it, restores the file, and requires a FAILED result.
+
+Red first: the first sweep run reported three claims that no test defended.
+
+- `a lane's words stay with their lane` - the trace's label check was `lane < y < lane +
+  400`, and the refused lane starts at 480, so a label moved 350 px down (514 -> 864) was
+  still "within 400". Replaced by bands: every text must lie in the header, in one of the
+  two lanes, or in the footer, prose is allowed only in the header, a lane's subtitle line
+  or the footer, and each claim label is required in the lane that makes it.
+- `every row carries a decoding` - blanking all sixteen decodings to "?" passed, because
+  the dots test only asked whether a decoding string was non-empty. The row's decoding is
+  now compared with the exact string stated for that word in the test.
+- `the region's shape is the module's` - a no-op: the mutation looked for `4096x18` and the
+  tower prints `36x4096`. No-op mutations are reported as their own status, which is how
+  this one was visible at all.
+
+After those three, 25 of 25 named claims fail a test when broken. `check_panels_clean.py`
+now runs the sweep after the byte comparison, so a panel that regenerates exactly and is
+misread anyway cannot pass the gate.
+
+## Round twelve - the sweep, corrected
+
+The twelfth review said keep the sweep and fixed what it was actually measuring. It was
+right on the first point and it took ten seconds to confirm: `ElementTree` writes SVG
+children as `<ns0:rect>` unless the default namespace is registered, so the word-plane and
+atlas tests - which count literal `<rect` - failed on the round-trip and not on the
+mutation. Four of the 25 kills were "the test noticed we rewrote the file".
+
+What changed in the tool:
+
+- `ET.register_namespace("", SVG_NS)`, so a round-trip preserves `<rect`;
+- a baseline first: every panel is copied to a temporary directory, round-tripped through
+  the same write path with no mutation, and every selected test is run against those bytes
+  and has to pass. A round-trip that fails a test stops the sweep, because nothing below it
+  would mean anything;
+- attribution: each test runs by node id and has to report exactly one failure, and the
+  mutation has to have changed the file's bytes. Errors and no-op mutations are their own
+  status, not kills;
+- the panels mutated are a copy of `LISP15_FIGURE_DIR` - the render the gate has just
+  compared with HEAD - so the semantic checks read the bytes that were verified, and
+  nothing under `docs/arch` is written. `tests/test_figures.py` now takes that variable.
+
+Mutants repaired, each of which had been testing something next to its claim:
+
+- the "diagonal" capture marker moved both endpoints down and stayed vertical; it now
+  changes `x2` only;
+- "one period off" moved 60 px when a period is 151.7; it now moves by the shade's width;
+- "the error marker removed" deleted every red line including the err bus's own
+  transitions; it deletes only the dashed marker;
+- "a lane's words stay with their lane" moved the label into the footer, where the generic
+  band rule caught it; it now moves it into the accepted lane's body, so the per-label
+  assertion is what fails;
+- "the verdict digit" inverted a whole column; it now inverts the boundary row's second-top
+  cell, one disc;
+- "every witness has a row" removed two labels; it now removes the whole row, discs
+  included, and uses `0x10000` rather than the boundary word the test names separately;
+- "the atlas count" took the first `N read` substring it found; it targets the sentence that
+  states the count.
+
+New claims the sweep now breaks, from the review's table of joins: the two DEREF column
+headings swapped (the reader would get the boundary verdict backwards), a refusal drawn
+`fill="none"` (which "not green" accepts), the accepted lane's strobe row flattened with
+the shade and label left in place, and a completion sentence moved a period off its edge.
+The first and last needed a test that did not exist: the dots test now binds each DEREF
+column to its heading and requires the discs' fills to be exactly the two known colours,
+and the trace test asserts the w_en row's high segments are the periods the samples name
+and that both completion sentences sit on the capture edge's x.
+
+Over-fitting removed, as the review asked: the prose-by-string-length rule is gone (every
+text only has to lie in the header, a lane or the footer now), the `capture edge` labels are
+required one per lane rather than in file order, and the decodings are checked as kind plus
+identifier rather than as exact sentences, so wording and layout stay free.
+
+Claims narrowed: `render_traces.py` no longer says it asserts "all of it"; the floor-plan
+test's docstring admits it skips the two buffer shapes; the README says the sweep is a floor
+of about 60 elements out of 6,600, not a proof; `render_command.py` takes the highlighted row
+and its cell from the sampled `w_addr`/`w_data` instead of rebuilding them from the operands,
+and its comment no longer says the state is DONE after the edge that leaves DONE.
+
+Still not reached by the sweep, and left as known gaps: which tower a floor-plan shape label
+belongs to, the word plane's legend-to-colour mapping and the boundary cell itself, which
+region a command's atlas footprint points at, and where the boot image's drawn CAR link
+lands. Those need geometry-to-model bindings per panel, not one more string mutation.

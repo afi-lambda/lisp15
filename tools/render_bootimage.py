@@ -11,8 +11,10 @@ name list is shared by the PLIST through that one back pointer, and 207 is a
 sum, not a constant.
 
 Every number and every chip label comes from `tools/figures_model.boot_rows`,
-which asserts the layout, the block boundaries, the adjacency of every cdr and
-the target of every back pointer before anything is drawn.
+which asserts the layout, the block boundaries, the adjacency of every cdr that
+is itself a cons, the NIL that ends each block's name list and each PLIST chain
+walked from its symbol's record, and the target of every back pointer, before
+anything is drawn.
 """
 
 import math
@@ -25,7 +27,9 @@ sys.path.insert(0, HERE)
 import render_diagrams as d          # noqa: E402
 import figures_model as F            # noqa: E402
 
-OUT = os.path.join(HERE, "..", "docs", "arch")
+OUT = os.environ.get("LISP15_FIGURE_OUT") or os.path.join(HERE, "..", "docs", "arch")
+# the panel gate points this at a temporary directory so it can compare a render with
+# the committed bytes without writing into the working tree
 
 W, H = 1220, 880
 INK = d.INK

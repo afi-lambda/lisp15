@@ -1,14 +1,17 @@
-"""The facts the two new figures draw, derived from the machine, not typed.
+"""The facts the M1 figures draw, derived from the machine, not typed.
 
-Everything here is read from the module, the boot image or the mapped netlist,
-and every claim is asserted before a figure is allowed to use it. If a number
-in a figure is not produced by this module, it is not in the figure.
+Every number, word and verdict in the figures is read from the module, the boot
+image or the mapped netlist by this module, and asserted here before a figure is
+allowed to use it. What is not here is prose: captions, the placement of a marker
+and the words beside it are written in the renderers, and the ones that make a
+checkable claim are checked in tests/test_figures.py.
 
 Bit order everywhere: the most significant bit is on the left. The only
 exception is the name entry, whose characters run low byte first because the
 packer does; that entry says so on the drawing.
 """
 
+import glob
 import hashlib
 import json
 import os
@@ -16,12 +19,16 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(HERE, "..", "src"))
 
 from lisp15 import boot, objects as O          # noqa: E402
 from lisp15.m1 import M1                        # noqa: E402
 
 NETLIST = os.path.join(HERE, "..", "build", "m1_netlist.v")
+# The producer imports this module, so both files are inputs of the synthesis and both
+# belong in the manifest: a rule that changes here can change what gets built.
+WRAPPER = ("tools/synth_m1.py", "tools/figures_model.py")
 
 # Verdict codes used by the word plane.
 MALFORMED, IMMEDIATE, DEAD, LIVE = 0, 1, 2, 3
@@ -57,21 +64,53 @@ def regions():
     return out
 
 
-def verify_provenance(path=NETLIST):
-    """The netlist is only evidence if this build produced it.
+def inputs(root=None):
+    """The exact repository files a synthesis of build/m1_netlist.v depends on.
 
-    tools/synth_m1.py writes build/m1_synth.inputs beside the log: a digest of every RTL
-    source, of its own wrapper and of the netlist it wrote. Checking them is what stops a
-    leftover netlist, or one from an edited source tree, from being counted as evidence.
+    One definition, used by the producer (tools/synth_m1.py) and by the verifier below.
+    A source added under src/lisp15 appears in both, so a manifest written before that
+    file existed stops matching instead of quietly describing an older tree. The two
+    tools are listed because the producer calls into them: a rule that changes in the
+    verifier or in the wrapper is a change in what gets built.
     """
-    manifest = os.path.join(os.path.dirname(path), "m1_synth.inputs")
+    root = os.path.abspath(root or ROOT)
+    sources = sorted(os.path.relpath(p, root)
+                     for p in glob.glob(os.path.join(root, "src", "lisp15", "*.py")))
+    return sources + list(WRAPPER)
+
+
+def verify_provenance(path=NETLIST, root=None, manifest=None):
+    """A digest-consistency check: the manifest names the inputs and the netlist on disk.
+
+    tools/synth_m1.py writes build/m1_synth.inputs beside the log, after a successful
+    synthesis: a digest of every RTL source, of its own wrapper, and of the netlist it
+    just wrote. The check is two-sided. Every name the synthesis depended on has to be
+    present - an empty or truncated manifest binds nothing, so it is refused rather than
+    trusted - and every digest has to match the file on disk, the netlist itself
+    included, so a replaced netlist or an edited source cannot be counted as evidence.
+
+    What it establishes is consistency between the manifest, the listed repository files
+    and the netlist's bytes. It does not establish which toolchain ran, and it does not
+    prove that the listed sources are the bytes yosys read if one changed during the run.
+    """
+    root = os.path.abspath(root or ROOT)
+    path = os.path.abspath(path)
+    manifest = manifest or os.path.join(os.path.dirname(path), "m1_synth.inputs")
     assert os.path.exists(manifest), (
-        "no build/m1_synth.inputs: run tools/synth_m1.py, do not count an old netlist")
+        "no m1_synth.inputs beside the netlist: run tools/synth_m1.py, do not count an "
+        "old netlist")
     recorded = json.load(open(manifest))
-    for name, digest in recorded.items():
-        assert os.path.exists(name), (name, "is in the manifest and not in the tree")
-        actual = hashlib.sha256(open(name, "rb").read()).hexdigest()
-        assert actual == digest, (name, "changed since that synthesis: rerun tools/synth_m1.py")
+    expected = set(inputs(root)) | {os.path.relpath(path, root)}
+    missing, extra = sorted(expected - set(recorded)), sorted(set(recorded) - expected)
+    assert not missing and not extra, (
+        f"the manifest does not describe this synthesis: missing {missing}, unexpected "
+        f"{extra}")
+    for name in sorted(recorded):
+        where = os.path.join(root, name)
+        assert os.path.exists(where), (name, "is in the manifest and not in the tree")
+        actual = hashlib.sha256(open(where, "rb").read()).hexdigest()
+        assert actual == recorded[name], (
+            name, "changed since that synthesis: rerun tools/synth_m1.py")
     return recorded
 
 
@@ -192,10 +231,14 @@ def plane_claims():
 
 
 def witnesses():
-    """The words the plane points at: (word, what it is, CHECK, DEREF at hp 207).
+    """The words the plane points at: (word, what it is, CHECK, live at hp 207).
 
-    The expected verdicts are written down here, so the drawing and the encoding
-    are checked against a third statement rather than against each other.
+    The fourth column is liveness - is_live at the boot heap top - not the DEREF
+    verdict, which additionally needs a pointer with something to read. The expected
+    verdicts are written down here, so the drawing and the encoding are checked against
+    a third statement rather than against each other. A word CHECK refuses has no
+    liveness at all: is_live raises, and the column records false because a table can
+    only quote the verdicts it has.
     """
     table = [
         (0x00000, "FIXNUM 0", True, True),
@@ -223,7 +266,11 @@ def witnesses():
             got_ok = True
         except O.InvalidObject:
             got_ok = False
-        got_live = O.is_live(word, 207) if got_ok else False
+        try:
+            got_live = O.is_live(word, 207)
+        except O.InvalidObject:
+            assert not got_ok, (hex(word), what, "CHECK accepted a word liveness refuses")
+            got_live = False
         assert (got_ok, got_live) == (ok, live), (hex(word), what, got_ok, got_live)
         out.append((word, what, got_ok, got_live))
     assert 0x100CF in [w for w, _, _, _ in out]
@@ -286,6 +333,11 @@ def boot_rows():
     cells, in table order, because the image is laid down by one bump pointer.
     The only links that are not "next row" are the 26 car pointers from a
     symbol's PLIST cell back to its name list.
+
+    Checked here: the blocks tile the image, every CDR that is itself a cons points at the
+    next row, each block's name characters chain into each other and end in NIL, and every
+    PLIST chain walked from its symbol's record ends in NIL. Adjacency and termination are
+    different claims and the figure makes both.
     """
     img = boot.build_boot()
     owners, start = [], 0
@@ -317,6 +369,31 @@ def boot_rows():
             owner = next(o for o in owners if o["index"] == r["owner"])
             assert target == owner["start"], (r, owner)          # back to its name list
             arcs.append({"src": r["row"], "dst": target})
+
+    # The name list and the property list are two lists per symbol, and both are checked:
+    # the name characters chain into each other and stop at NIL, and the PLIST chain - which
+    # starts at the pointer in the symbol's record and runs by cdr, in the opposite
+    # direction to the travelling car links - stops at NIL as well. Adjacency alone says
+    # "the next cdr is the next row"; it does not say a list stops, and a block is not a
+    # list.
+    for o in owners:
+        end = o["start"] + len(o["name"])            # one past the last name character
+        for r in range(o["start"], end):
+            row = rows[r]
+            want = O.cons(r + 1) if r + 1 < end else O.NIL
+            assert row["cdr"] == want, (o["name"], r, hex(row["cdr"]), hex(want))
+        last = rows[o["start"] + o["length"] - 1]
+        assert last["cdr_kind"] == "nil", (o["name"], last["row"], hex(last["cdr"]))
+    for i, name in enumerate(img.symbols):
+        at, steps = O.payload(img.records[i] >> 9), 0
+        while True:
+            cdr = rows[at]["cdr"]
+            if obj_kind(cdr) != "cons":
+                assert cdr == O.NIL, (name, hex(cdr), "a list that does not end in NIL")
+                break
+            at = O.payload(cdr)
+            steps += 1
+            assert steps < 64, (name, "PLIST chain did not terminate")
 
     # 119 name characters, 45 indicator or value symbols, 26 name-list pointers,
     # 16 opcode integers and the one empty row that PNAME's record points at
@@ -391,9 +468,9 @@ def command_sweep():
         ("stack full", dict(a=0x10001, b=O.NIL, sp=512), 5),
         ("stack empty", dict(a=0x10001, b=O.NIL, sp=0), 6),
     ]
-    # the machine's own command list, not every CMD_* name in the module: M2's two
-    # extra codes live here too, and a four-bit port would truncate them into CONS
-    # and NOP, which is exactly what the first run of this sweep reported
+    # M1's own table, not every CMD_* in the module: the DUT below is the M1 machine, whose
+    # port is four bits wide, so an M2 code passed to it is truncated - 17 becomes 1, and the
+    # sweep would report CDR writing the stack.
     cmds = dict(M.M1.COMMANDS)
     out = {name: {"reads": set(), "writes": set(), "q": False, "obj": False,
                   "hp": set(), "sp": set(), "errors": set()}
@@ -460,6 +537,10 @@ def command_sweep():
     assert out["PUSH"]["writes"] == {"stack"}
     assert out["CONS"]["writes"] == {"heap"}
     assert not out["NOP"]["reads"] and not out["NOP"]["writes"]
+    # "touches nothing" is about the outputs too: the sweep records q, obj, hp and sp, so
+    # require NOP to hold all four rather than only to assert no strobe
+    assert not out["NOP"]["q"] and not out["NOP"]["obj"], out["NOP"]
+    assert out["NOP"]["hp"] == {0} and out["NOP"]["sp"] == {0}, out["NOP"]
     assert out["DEREF"]["reads"] == {"heap", "syms"}, out["DEREF"]["reads"]
 
     for name, rec in out.items():
@@ -472,6 +553,11 @@ def command_sweep():
 
 
 def commands():
-    """Code -> name, in code order, from the machine's own command list."""
+    """Code -> name for M1's sixteen, from the machine's own table.
+
+    Scanning the module for CMD_* constants would pick up M2's CAR and CDR on a tree that
+    carries both milestones, and this atlas is the M1 figure: `m1-commands.svg` says so on
+    its face and its test refuses the M2 names. The M2 panel reads M2's table directly.
+    """
     from lisp15 import m1 as M
     return sorted(((code, name) for name, code in M.M1.COMMANDS))
