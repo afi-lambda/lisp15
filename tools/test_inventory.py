@@ -23,7 +23,7 @@ ORDER = [
     "OBJ-01", "OBJ-02", "OBJ-03", "OBJ-04", "OBJ-05",
     "NAME", "REGION", "BOOT", "GOLDEN",
     "FIG-01", "FIG-02", "FIG-03", "FIG-04", "FIG-05", "FIG-06",
-    "FIG-07", "FIG-08", "FIG-09", "FIG-10", "FIG-11", "FIG-12",
+    "FIG-07", "FIG-08", "FIG-09", "FIG-10", "FIG-11", "FIG-12", "FIG-L01",
     "M2-01", "M2-02", "M2-03", "M2-04", "M2-05", "M2-06", "M2-07",
     "M2FX-01", "M2FX-02", "M2FX-03",
     "M2-F01", "M2-F02",

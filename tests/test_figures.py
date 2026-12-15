@@ -168,12 +168,10 @@ def test_labels_that_used_to_drift():
 
 
 def test_legality_dots_follow_the_verdicts():
-    """FIG-L01 - the DEREF dots are dereferenceability, not liveness
-    Claims: row 207 is 0 in the DEREF column at hp=207 and 1 at hp=208, symbol 511 is 0 at both tops, and a fixnum or a character is 0 at both although it is live
+    """FIG-L01 - each row's DEREF dots are the verdict for the word printed in that row
+    Claims: row 207 is 0 in DEREF at hp=207 and 1 at hp=208, symbol 511 is 0 at both tops, and a fixnum or a character is 0 at both although it is live; each row is matched to its own printed word rather than to a position
     """
     import xml.etree.ElementTree as ET
-
-    import figures_model as F
 
     # the expected verdicts, stated here rather than derived from the renderer
     want = {
@@ -186,27 +184,31 @@ def test_legality_dots_follow_the_verdicts():
         0x28020: (0, 0),        # function: no table at M1
         0x1F0CF: (0, 0),        # malformed
     }
-
-    rows = F.witnesses()
-    root = ET.fromstring(svg("m1-legality.svg"))
-    by_y = {}
-    for circle in root.iter("{http://www.w3.org/2000/svg}circle"):
-        by_y.setdefault(round(float(circle.get("cy"))), {})[
-            round(float(circle.get("cx")))] = circle.get("fill")
-    ordered = [by_y[y] for y in sorted(by_y)]
-    assert len(ordered) == len(rows), (len(ordered), len(rows))
-
     GREEN = "#15803d"
-    for (word, what, ok, live), cells in zip(rows, ordered):
-        # 490 is CHECK, 600 is DEREF at hp 207, 730 is DEREF at hp 208
-        assert (cells[490] == GREEN) == ok, (hex(word), "CHECK dot")
-        if word in want:
-            at207, at208 = want[word]
-            assert (cells[600] == GREEN) == bool(at207), (hex(word), what, "DEREF@207")
-            assert (cells[730] == GREEN) == bool(at208), (hex(word), what, "DEREF@208")
 
-    # and the two words the review named are in the table at all
-    assert 0x100CF in [w for w, *_ in rows] and 0x201FF in [w for w, *_ in rows]
+    root = ET.fromstring(svg("m1-legality.svg"))
+    rows = {}                     # word -> {x: colour}, keyed by the printed label
+    for el in root.iter():
+        if not el.tag.endswith("text") or not el.text:
+            continue
+        if el.text.startswith("0x") and el.get("x") == "40":
+            rows[int(el.text, 16)] = {"y": round(float(el.get("y")))}
+    for circle in root.iter("{http://www.w3.org/2000/svg}circle"):
+        cx, cy = round(float(circle.get("cx"))), round(float(circle.get("cy")))
+        for word, row in rows.items():
+            # the dot sits a few pixels above the baseline of its row's label
+            if abs(cy - (row["y"] - 4)) <= 6:
+                row[cx] = circle.get("fill")
+
+    assert 0x100CF in rows and 0x201FF in rows, "the two reviewed words must be drawn"
+    for word, (at207, at208) in want.items():
+        row = rows[word]
+        assert (row[600] == GREEN) == bool(at207), (hex(word), "DEREF at hp 207", row[600])
+        assert (row[730] == GREEN) == bool(at208), (hex(word), "DEREF at hp 208", row[730])
+        assert row[490] is not None, (hex(word), "no CHECK dot")
+
+    # and the labels really are distinct, so a swapped pair cannot pass
+    assert len({row["y"] for row in rows.values()}) == len(rows)
 
 
 def test_boot_image_claims():

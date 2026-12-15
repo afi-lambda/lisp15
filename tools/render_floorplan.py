@@ -22,7 +22,7 @@ import figures_model as F            # noqa: E402
 
 OUT = os.path.join(HERE, "..", "docs", "arch")
 
-W, H = 1220, 930
+W, H = 1220, 948
 BASE = 700                 # row 0 of every region
 STRIP = BASE + 10          # the field ruler sits below the floors
 PX_ROW = 0.14              # one vertical scale, in pixels per row
@@ -257,26 +257,26 @@ def main():
     body += callout(shape_by_name, blocks)
 
     body.append(d.text(30, 820,
-                       "Dashed blocks are the DP16KD / PDPW16KD cells this netlist instantiates "
-                       "per region. The name store maps 2, not the 4 it was", 9, d.MUTED))
-    body.append(d.text(30, 836,
-                       "declared at, because yosys drops the columns no command writes. ucode, "
-                       "rbuf and pbuf use no DP16KD: a count says that", 9, d.MUTED))
+                       "Each header carries the DP16KD cells this netlist instantiates for "
+                       "that region, counted from the mapped netlist. The name store maps 2. "
+                       "ucode, rbuf and pbuf use none: a count says that", 9, d.MUTED))
     body.append(d.text(30, 852,
-                       "and nothing about how they are built, so this panel does not name a "
-                       "fabric. Occupancy is the amber band: 207 of 4096 heap rows, and 26 of "
-                       "512 rows in syms and in names.", 9, d.MUTED))
-    body.append(d.text(30, 872,
+                       "and nothing about how a region is built, so this panel names no "
+                       "fabric and gives no reason for the trim.", 9, d.MUTED))
+    body.append(d.text(30, 868,
+                       "Occupancy is the amber band: 207 of 4096 heap rows, and 26 of 512 "
+                       "rows in syms and in names.", 9, d.MUTED))
+    body.append(d.text(30, 884,
                        "Seven separate address spaces, not one: heap 12-bit row, syms "
                        "and names 9-bit index, stack 9-bit frame, ucode and buffers "
                        "8-bit address. A CONS word and a SYMBOL word of the same "
                        "number name different stores.", 9, d.MUTED))
-    body.append(d.text(30, 888,
+    body.append(d.text(30, 900,
                        "Field rulers: high bit on the left; an amber dashed field holds "
                        "an 18-bit object, a grey field holds plain bits. Symbol record i "
                        "and name entry i share an index, which is why 26 occupies both "
                        "stores.", 9, d.MUTED))
-    body.append(d.text(30, 904,
+    body.append(d.text(30, 916,
                        "shapes from lisp15.m1, occupancy from the boot image, block "
                        "counts parsed from build/m1_netlist.v; every number asserted "
                        "by tools/figures_model.py", 8.5, d.MUTED))
