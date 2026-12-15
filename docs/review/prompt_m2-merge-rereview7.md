@@ -27,6 +27,13 @@ cannot pass for a read that happened. The runner scrubs q with a predicate betwe
 readbacks of equal cells for that reason, and F37's payload readback goes through the same
 check.
 
+**The setup is checked as CONS commands, payload included.** The sixth review's third
+blocker was that a wrong operand could pass because `check_cons` never read the write data.
+The snapshot captures `w_data`, `check_cons` asserts it equals the packed operands, every
+CONS the setup runs is checked against the state the previous step left, and the opcode
+sweep's setup passes the operands it issued rather than two zeros. Swapping the operands in
+the expected cell stops the run on the first setup CONS.
+
 **Refusal names resolve through the whole map.** `stack_empty` resolves to 3 on both sides
 now, from the same table the renderer reads, not from a two-entry dictionary in the runner.
 
