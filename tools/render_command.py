@@ -9,8 +9,12 @@ DONE, which is what one clock of memory latency looks like.
 
 Every value drawn comes from the Amaranth simulator, and the script asserts the
 values before drawing: the strobe and its address in EXEC, the captured object
-and the moved heap top on the capture edge, the refused lane writing nothing,
-and err landing one edge before done rises.
+and the moved heap top on the capture edge, the refused lane writing nothing and
+keeping the object it had, and err landing one edge before done rises.
+
+The register the lane ends in is checked against the value the lane started from
+- sentinels no command can produce - so a hold and a capture are different
+pictures rather than the same frame twice.
 """
 
 import os
@@ -39,8 +43,16 @@ READ_ROW = 206                 # the last row of the boot image
 IMG = boot.build_boot()
 
 BLUE, ORANGE, GREEN, RED = "#2563eb", "#c2410c", "#15803d", "#b91c1c"
-FRAMES = [("1  IDLE", "the request waits; nothing is latched"),
-          ("2  EXEC", "latch, guards, strobe"),
+# The lane starts from values no command can produce, so "held" and "written on this
+# edge" are different pictures. Without them a read that exposed q one edge early, or
+# a refusal that cleared obj instead of leaving it, would draw the same frame as the
+# correct machine.
+SENTINEL_Q = (1 << 144) - 1
+SENTINEL_OBJ = 0x3FFFF
+# The latch happens on the edge leaving IDLE: by the time state reads EXEC, the operand
+# is already in a_r/b_r. Naming it as an action performed in EXEC was false.
+FRAMES = [("1  IDLE", "the request waits; it is latched on the edge leaving IDLE"),
+          ("2  EXEC", "guards, and the strobe"),
           ("3  DONE", "done rises")]
 
 
@@ -81,6 +93,8 @@ def run(cmd, a, b=0):
     out = []
 
     async def bench(ctx):
+        ctx.set(dut.q, SENTINEL_Q)
+        ctx.set(dut.obj, SENTINEL_OBJ)
         await ctx.tick()
         out.append(snap(ctx, dut))          # idle
         ctx.set(dut.start, 0)
@@ -255,7 +269,8 @@ def command_lane(y, samples, a_word, b_word, accepted, title):
         b.append(d.text(x + 150, y + 140, "the heap; this word", 8, d.MUTED))
         b.append(d.text(x + 150, y + 152, "is only a name for it", 8, d.MUTED))
     else:
-        b.append(d.text(x + 150, y + 74, f"obj {samples[4]['obj']}", 9, INK,
+        b.append(d.text(x + 150, y + 74, "obj unchanged", 9, INK, mono=True))
+        b.append(d.text(x + 150, y + 88, f"holds 0x{SENTINEL_OBJ:05X}", 8, d.MUTED,
                         mono=True))
         b += pulse(x + 150, y + 92, "err", [samples[2]["err"], samples[3]["err"]],
                    colour=RED)
@@ -311,10 +326,16 @@ def main():
     assert ok[4]["obj"] == CONS_207 and ok[4]["hp"] == HP0 + 1, ok[4]
     assert ok[4]["done"] == 1, ok[4]
     assert no[2]["w_en"] == 0, no[2]
-    assert no[3]["err"] == 4 and no[4]["hp"] == HP0 and no[4]["obj"] == 0, no
+    assert no[3]["err"] == 4 and no[4]["hp"] == HP0, no[3:5]
+    assert no[4]["obj"] == SENTINEL_OBJ, "the refusal keeps the object it had"
     assert rd[2]["r_en"] == 1 and rd[2]["r_addr"] == READ_ROW, rd[2]
     assert rd[4]["q"] == IMG.heap[READ_ROW], (hex(rd[4]["q"]), hex(IMG.heap[READ_ROW]))
     assert O.cell_car(rd[4]["q"]) == O.integer(boot.OPCODES["NUMBERP"])
+    # "held" and "captured" are distinguishable because the lane starts from sentinels
+    assert [s["obj"] for s in ok[1:4]] == [SENTINEL_OBJ] * 3, ok[1:4]
+    assert [s["obj"] for s in no[1:5]] == [SENTINEL_OBJ] * 4, no[1:5]
+    assert [s["q"] for s in rd[1:4]] == [SENTINEL_Q] * 3, rd[1:4]
+    assert rd[3]["done"] == 0 and rd[4]["done"] == 1, (rd[3], rd[4])
 
     body = d.head(W, H, "One command, three clocks: accepted, refused, and a read",
                   "the same crop at the same edges; every value sampled from the "

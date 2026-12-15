@@ -495,3 +495,22 @@ and the completion marker are placed at indices computed from the samples; the
 event words (`strobes`/`no strobe`, `done rises; obj and hp capture`/`done rises;
 nothing captured`, `err latched here`) are computed from the same samples; the
 shared ruler keeps only what holds in both lanes.
+
+### 2026-12-15 — blocker one, second half: `test_command_panel_claims`
+
+The review's point on the command panel was that the lane starts from zero, so a
+refusal that *clears* `obj` and a machine that *holds* it draw the same frame, and a
+read that exposes the row one edge early and holds it through DONE passes as well.
+The test now requires the lane to start from sentinels no command can produce, and
+checks the value in every frame before the completion. First red:
+
+    >       sent_q, sent_obj = rc.SENTINEL_Q, rc.SENTINEL_OBJ
+    E       AttributeError: module 'render_command' has no attribute 'SENTINEL_Q'
+
+Reason: **there was nothing to hold**: `run()` never set `q` or `obj`, so both started
+at 0 and "unchanged" was indistinguishable from "written and then cleared". Fix:
+`SENTINEL_Q = (1 << 144) - 1` and `SENTINEL_OBJ = 0x3FFFF` are set before the request,
+asserted in every pre-completion frame, and the refused lane now says "obj unchanged /
+holds 0x3FFFF" instead of printing a zero it never latched. The frame subtitle also
+moved the latch to the edge leaving IDLE, where it happens, instead of naming it an
+action performed in EXEC.

@@ -265,33 +265,45 @@ def test_bootimage_prints_derived_numbers():
 
 def test_command_panel_claims():
     """FIG-09 - one command, three clocks, with the refusal leaving three things alone
-    Claims: the strobe writes hp in EXEC, DONE returns 0x100CF and moves hp, the refused lane writes nothing, and a read's data lands only in DONE
+    Claims: the strobe writes hp in EXEC, DONE returns 0x100CF and moves hp, the refused lane writes nothing and keeps the object it had, and a read's data lands only in DONE
     """
     import render_command as rc
+
+    # the lane starts from values that cannot be mistaken for a capture, so "held" and
+    # "written on this edge" are different pictures
+    sent_q, sent_obj = rc.SENTINEL_Q, rc.SENTINEL_OBJ
 
     ok = rc.run(rc.CMD_CONS, rc.NIL, rc.NIL)
     assert ok[2]["w_en"] == 1 and ok[2]["w_addr"] == 207
     assert ok[2]["w_data"] == O.make_cell(rc.NIL, rc.NIL)
+    assert [s["obj"] for s in ok[1:4]] == [sent_obj] * 3, "obj must be held, not written early"
     assert ok[3]["err"] == 0 and ok[3]["done"] == 0        # err settled before done
     assert ok[4]["obj"] == 0x100CF and ok[4]["hp"] == 208 and ok[4]["done"] == 1
 
     no = rc.run(rc.CMD_CONS, rc.CONS_RESERVED, rc.NIL)
     assert no[2]["w_en"] == 0                              # no write strobe
     assert no[3]["err"] == 4
-    assert no[4]["obj"] == 0 and no[4]["hp"] == 207        # nothing captured or moved
+    assert [s["obj"] for s in no[1:5]] == [sent_obj] * 4, "the refusal keeps the object"
+    assert no[4]["hp"] == 207                              # nothing moved
 
     rd = rc.run(rc.CMD_READ_HEAP, rc.READ_ROW)
     assert rd[2]["r_en"] == 1 and rd[2]["r_addr"] == rc.READ_ROW
+    # the row lands on the completion edge and not one edge earlier
+    assert [s["q"] for s in rd[1:4]] == [sent_q] * 3, "q must still hold the old value in EXEC"
     assert rd[4]["q"] == IMG.heap[rc.READ_ROW]             # data arrives one edge late
+    assert rd[4]["done"] == 1 and rd[3]["done"] == 0
+
+    # the latch is the edge leaving IDLE, which is what the frame subtitle now says
+    assert "leaving IDLE" in rc.FRAMES[0][1] and "latch" not in rc.FRAMES[1][1].lower()
 
 
 def test_command_panel_prints_derived_values():
     """FIG-10 - the panel prints the values it sampled
-    Claims: the object, the heap tops, the error, the read address and the refused word appear in the figure
+    Claims: the object, the heap tops, the error, the read address and the refused word appear in the figure, and the refused lane's object is named as unchanged rather than as a value it never held
     """
     text = svg("m1-command.svg")
     for needle in ("0x100CF", "hp 207 \u2192 208", "hp 207 \u2192 207", "err 4",
-                   "address 206", "0x1F0CF", "q = 0x80000000F"):
+                   "address 206", "0x1F0CF", "q = 0x80000000F", "obj unchanged"):
         assert needle in text, needle
 
 
