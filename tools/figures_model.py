@@ -1,8 +1,10 @@
-"""The facts the two new figures draw, derived from the machine, not typed.
+"""The facts the M1 figures draw, derived from the machine, not typed.
 
-Everything here is read from the module, the boot image or the mapped netlist,
-and every claim is asserted before a figure is allowed to use it. If a number
-in a figure is not produced by this module, it is not in the figure.
+Every number, word and verdict in the figures is read from the module, the boot
+image or the mapped netlist by this module, and asserted here before a figure is
+allowed to use it. What is not here is prose: captions, the placement of a marker
+and the words beside it are written in the renderers, and the ones that make a
+checkable claim are checked in tests/test_figures.py.
 
 Bit order everywhere: the most significant bit is on the left. The only
 exception is the name entry, whose characters run low byte first because the
@@ -24,7 +26,9 @@ from lisp15 import boot, objects as O          # noqa: E402
 from lisp15.m1 import M1                        # noqa: E402
 
 NETLIST = os.path.join(HERE, "..", "build", "m1_netlist.v")
-WRAPPER = "tools/synth_m1.py"
+# The producer imports this module, so both files are inputs of the synthesis and both
+# belong in the manifest: a rule that changes here can change what gets built.
+WRAPPER = ("tools/synth_m1.py", "tools/figures_model.py")
 
 # Verdict codes used by the word plane.
 MALFORMED, IMMEDIATE, DEAD, LIVE = 0, 1, 2, 3
@@ -61,16 +65,18 @@ def regions():
 
 
 def inputs(root=None):
-    """The exact files a synthesis of build/m1_netlist.v depends on, relative to root.
+    """The exact repository files a synthesis of build/m1_netlist.v depends on.
 
     One definition, used by the producer (tools/synth_m1.py) and by the verifier below.
     A source added under src/lisp15 appears in both, so a manifest written before that
-    file existed stops matching instead of quietly describing an older tree.
+    file existed stops matching instead of quietly describing an older tree. The two
+    tools are listed because the producer calls into them: a rule that changes in the
+    verifier or in the wrapper is a change in what gets built.
     """
     root = os.path.abspath(root or ROOT)
     sources = sorted(os.path.relpath(p, root)
                      for p in glob.glob(os.path.join(root, "src", "lisp15", "*.py")))
-    return sources + [WRAPPER]
+    return sources + list(WRAPPER)
 
 
 def verify_provenance(path=NETLIST, root=None, manifest=None):
@@ -324,10 +330,10 @@ def boot_rows():
     The only links that are not "next row" are the 26 car pointers from a
     symbol's PLIST cell back to its name list.
 
-    Checked here: the blocks tile the image, every cdr that is itself a cons points at
-    the next row, every block's last row holds NIL, and every PLIST chain walked from
-    its symbol's record ends in NIL. Adjacency and termination are different claims and
-    the figure makes both.
+    Checked here: the blocks tile the image, every CDR that is itself a cons points at the
+    next row, each block's name characters chain into each other and end in NIL, and every
+    PLIST chain walked from its symbol's record ends in NIL. Adjacency and termination are
+    different claims and the figure makes both.
     """
     img = boot.build_boot()
     owners, start = [], 0
@@ -360,10 +366,17 @@ def boot_rows():
             assert target == owner["start"], (r, owner)          # back to its name list
             arcs.append({"src": r["row"], "dst": target})
 
-    # every list ends in NIL: the last row of each owned block, and - walked from each
-    # symbol's own record - every PLIST chain. Adjacency alone says "the next cdr is the
-    # next row"; it does not say a list stops.
+    # The name list and the property list are two lists per symbol, and both are checked:
+    # the name characters chain into each other and stop at NIL, and the PLIST chain - which
+    # is reached through the PNAME cell's car pointer and runs from the symbol's record -
+    # stops at NIL as well. Adjacency alone says "the next cdr is the next row"; it does not
+    # say a list stops, and a block is not a list.
     for o in owners:
+        end = o["start"] + len(o["name"])            # one past the last name character
+        for r in range(o["start"], end):
+            row = rows[r]
+            want = O.cons(r + 1) if r + 1 < end else O.NIL
+            assert row["cdr"] == want, (o["name"], r, hex(row["cdr"]), hex(want))
         last = rows[o["start"] + o["length"] - 1]
         assert last["cdr_kind"] == "nil", (o["name"], last["row"], hex(last["cdr"]))
     for i, name in enumerate(img.symbols):

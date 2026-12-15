@@ -166,7 +166,7 @@ def main():
                        "after DONE, errors as latched. The sweep asserts that each",
                        8.5, d.MUTED))
     body.append(d.text(40, 848,
-                       "each of the seven READ commands strobes the region its own name "
+                       "the seven READ commands strobe the region their own names "
                        "promises, that CONS writes only the heap and PUSH only the "
                        "stack, that DEREF reads both pointer regions, and that NOP "
                        "touches nothing at all.", 8.5, d.MUTED))

@@ -298,7 +298,7 @@ def read_lane(y, rd):
     b.append(d.text(x + 16, y + 70, f"r_en 1, address {rd[2]['r_addr']}", 9, INK))
     b.append(d.text(x + 16, y + 86, "the row is being read on this edge", 8.5,
                     d.MUTED))
-    b.append(d.text(x + 16, y + 102, "q still holds the last good value", 8.5,
+    b.append(d.text(x + 16, y + 102, "q still holds the seeded value", 8.5,
                     d.MUTED))
     b.append(d.text(x + 16, y + 126, "one clock of memory latency", 8.5, ORANGE))
     b += rows(x + 240, y + 62, 112, rd[2]["hp"], marked=READ_ROW, read=True)
@@ -326,7 +326,9 @@ def main():
     assert ok[4]["obj"] == CONS_207 and ok[4]["hp"] == HP0 + 1, ok[4]
     assert ok[4]["done"] == 1, ok[4]
     assert no[2]["w_en"] == 0, no[2]
-    assert no[3]["err"] == 4 and no[4]["hp"] == HP0, no[3:5]
+    assert no[3]["err"] == 4 and no[3]["done"] == 0, no[3]
+    assert no[4]["done"] == 1, no[4]
+    assert no[4]["hp"] == HP0, no[4]
     assert no[4]["obj"] == SENTINEL_OBJ, "the refusal keeps the object it had"
     assert rd[2]["r_en"] == 1 and rd[2]["r_addr"] == READ_ROW, rd[2]
     assert rd[4]["q"] == IMG.heap[READ_ROW], (hex(rd[4]["q"]), hex(IMG.heap[READ_ROW]))
@@ -346,15 +348,16 @@ def main():
                          "word must be zero")
     body += read_lane(548, rd)
     body.append(d.text(40, 762,
-                       "Read the two CONS lanes as one picture: the refusal changes "
-                       "exactly three things - no strobe, no obj, hp stays - and err "
-                       "is already settled one edge before done rises, so a host that "
-                       "waits for done never sees a stale error.", 9, d.MUTED))
+                       "Read the two CONS lanes as one picture: the refusal leaves the "
+                       "write, the object and the heap top alone - it does not perform "
+                       "three reversals - and err is already settled one edge before "
+                       "done rises, so a host that waits for done never sees a stale "
+                       "error.", 9, d.MUTED))
     body.append(d.text(40, 780,
-                       "The read lane is the reason the third state exists: the address "
-                       "is latched in IDLE, the strobe asserts in EXEC, and only DONE "
-                       "can capture, because the region answers one clock later.",
-                       9, d.MUTED))
+                       "The read lane is the reason the third state exists: the command "
+                       "is latched on the edge leaving IDLE, the strobe asserts in EXEC, "
+                       "and only DONE can capture, because the region answers one clock "
+                       "later.", 9, d.MUTED))
     body.append(d.text(40, 812,
                        "orange: written on this edge   blue: read on this edge   "
                        "red line: the heap top   green: a guard passing, or done "

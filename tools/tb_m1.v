@@ -45,10 +45,14 @@ module tb;
     chk(hp === 13'd207, "HP after reset");
     chk(sp === 10'd0, "SP after reset");
 
-    // a canonical pointer to the next free row is well formed but dangles
-    do_cmd(15, 18'h100CF, 0, 0);              // DEREF cons 207
+    // A canonical pointer to the next free row is well formed but dangles. q is seeded
+    // with a different row first: reading the same row the DEREF would return made
+    // "nothing captured" and "captured what was already there" the same observation.
+    do_cmd(2, 18'd0, 0, 0);                   // q = row 0's contents
+    chk(q[35:0] === 36'h40004004E, "row 0 content");
+    do_cmd(15, 18'h100CF, 0, 0);              // DEREF cons 207, dangling
     chk(err === 3'd4, "DEREF of a dangling pointer");
-    chk(q[35:0] !== 36'h800020000, "DEREF strobed a dangling row");
+    chk(q[35:0] === 36'h40004004E, "DEREF captured a dangling row");
 
     do_cmd(1, 18'h20000, 18'h20000, 0);       // CONS(NIL, NIL)
     chk(obj === 18'h100CF, "first CONS object");
@@ -58,6 +62,10 @@ module tb;
     do_cmd(2, 18'd207, 0, 0);                 // READ_HEAP 207
     chk(q[35:0] === 36'h800020000, "row 207 content");
 
+    // the live DEREF has to be seen to capture: seed q with row 0, whose contents
+    // differ, so a DEREF that never captures cannot pass by leaving the same value
+    do_cmd(2, 18'd0, 0, 0);
+    chk(q[35:0] === 36'h40004004E, "row 0 content before DEREF");
     do_cmd(15, 18'h100CF, 0, 0);              // DEREF cons 207, now live
     chk(err === 3'd0, "DEREF of a live pointer");
     chk(q[35:0] === 36'h800020000, "row 207 through DEREF");
@@ -80,8 +88,14 @@ module tb;
     @(negedge clk);                          // capture
     chk(q === 144'hA00000000000045434E45524546464944, "q not captured at edge");
 
-    if (errors == 0) $display("GATE SIM OK");
-    else $display("GATE SIM FAILURES: %0d", errors);
-    $finish;
+    // $fatal, not $finish: this bench is driven by tools/gate_sim.sh, which trusts the
+    // simulator's exit status. A bench that printed its failures and exited zero made a
+    // failing check look like a passing gate.
+    if (errors == 0) begin
+      $display("GATE SIM OK");
+      $finish;
+    end else begin
+      $fatal(1, "GATE SIM FAILURES: %0d", errors);
+    end
   end
 endmodule

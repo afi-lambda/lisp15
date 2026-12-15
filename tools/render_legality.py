@@ -81,12 +81,14 @@ def claims(rows, live=F.O.is_live):
             assert live(word, HP) == live_v, f"{what}: live at hp {HP}"
             assert live(word, HP + 1) == next_live, f"{what}: live at hp {HP + 1}"
             continue
-        try:
-            answered = live(word, HP)
-        except F.O.InvalidObject:
-            continue
-        raise AssertionError(f"{what}: liveness answered {answered} for a word CHECK "
-                             "refuses, so the row's 0 is a mask and not a verdict")
+        for top in (HP, HP + 1):
+            try:
+                answered = live(word, top)
+            except F.O.InvalidObject:
+                continue
+            raise AssertionError(f"{what}: liveness answered {answered} at hp {top} for a "
+                                 "word CHECK refuses, so the row's 0 is a mask and not a "
+                                 "verdict")
 
 
 def dot(b, x, y, ok):

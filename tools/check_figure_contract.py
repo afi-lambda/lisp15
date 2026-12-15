@@ -118,6 +118,12 @@ def main():
     for code in COMMANDS:
         if code not in [c for c, _ in commands()]:
             problems.append(f"table row {code} names no command in the module")
+    # a gap without a reason is a missing fixture with a word in front of it
+    for code, why in KNOWN_GAPS.items():
+        if not why.strip():
+            problems.append(f"command {code} is recorded as a gap with no reason given")
+        if COVERED_BY.get(code):
+            problems.append(f"command {code} is both a gap and covered by a fixture")
 
     for v, n in vars(m1).items():
         if v.startswith("ERR_") and isinstance(n, int) and n not in ERRORS:

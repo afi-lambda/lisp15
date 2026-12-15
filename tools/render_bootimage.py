@@ -12,7 +12,7 @@ sum, not a constant.
 
 Every number and every chip label comes from `tools/figures_model.boot_rows`,
 which asserts the layout, the block boundaries, the adjacency of every cdr that
-is itself a cons, the NIL at the end of every block and of every PLIST chain
+is itself a cons, the NIL that ends each block's name list and each PLIST chain
 walked from its symbol's record, and the target of every back pointer, before
 anything is drawn.
 """

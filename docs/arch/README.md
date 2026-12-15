@@ -40,13 +40,15 @@ before any figure can use them:
   `objects.is_live` on the well formed words that are not immediates — an immediate
   is a value, so liveness adds nothing and is not asked. The script refuses to draw
   unless the four totals are the expected ones and exactly one word changes verdict;
-- the boot figure decodes the image itself: block boundaries must tile 0..206,
-  every cdr but the last of a list must be the next row, every travelling link must land on its own
+- the boot figure decodes the image itself: block boundaries must tile 0..206, every
+  name character must chain into the next one and end in NIL, every PLIST chain walked
+  from its symbol's record must end in NIL, every travelling link must land on its own
   name-list head, and the five cell counts must sum to 207, or it does not draw;
 - the atlas is a simulator sweep, not a copy of the command table: it runs the
-  sixteen codes over seven operand contexts and asserts that each one strobes the
-  region its own name promises, that DEREF reads both pointer regions and that
-  NOP touches nothing.
+  sixteen codes over seven operand contexts and asserts that each of the seven
+  `READ_*` commands strobes the region its own name promises, that CONS and PUSH
+  write only their own region, that DEREF reads both pointer regions and that NOP
+  touches nothing.
 
 `tools/render_command.py` and `tools/render_traces.py` simulate before drawing
 and assert every value they plot: the strobe and its address in EXEC, the

@@ -49,6 +49,7 @@ STATES = {0: "IDLE", 1: "EXEC", 2: "DONE"}
 PHASES = ("IDLE  request", "IDLE  quiet before start", "EXEC",
           "DONE  err settled", "IDLE  done rises", "IDLE  quiet")
 EXPECT_STATES = ("IDLE", "IDLE", "EXEC", "DONE", "IDLE", "IDLE")
+LANE_TOPS = (130, 480)          # accepted lane, then the refused one
 X0, X1 = 250, 1160
 STEP = (X1 - X0) / len(PHASES)
 ROW = 34
@@ -287,18 +288,20 @@ def main():
         if i:
             b.append(d.line(cx, 114, cx, 790, "#e2e8f0", 1, marker=False))
 
-    lane(b, 130, "CONS  NIL, NIL", "0x20000, 0x20000   \u2192   obj 0x100CF, hp 207 "
-                                   "\u2192 208", ok[:6])
+    lane(b, LANE_TOPS[0], "CONS  NIL, NIL", "0x20000, 0x20000   \u2192   obj 0x100CF, "
+                                            "hp 207 \u2192 208", ok[:6])
     b.append(d.line(40, 458, 1180, 458, "#cbd5e1", 1, marker=False))
-    lane(b, 480, "CONS  0x1F0CF, NIL", "reserved bits set in a cons word   \u2192   "
-                                       "err 4, nothing written, nothing captured",
-         no[:6])
+    lane(b, LANE_TOPS[1], "CONS  0x1F0CF, NIL", "reserved bits set in a cons word   "
+                                                "\u2192   err 4, nothing written, "
+                                                "nothing captured", no[:6])
 
-    b.append(d.text(40, 820, "Read across: start, w_en and done line up; on the "
-                             "refused lane no period is shaded, obj stays blank and "
-                             "hp never changes.", 11, INK))
-    b.append(d.text(40, 840, "err rises one edge before done, so a host that waits "
-                             "for done always reads a settled error.", 11, INK))
+    b.append(d.text(40, 820, "Read across: start and w_en are sampled high in the same "
+                             "period, and done rises two periods later; on the refused "
+                             "lane no period is shaded, obj stays blank and hp never "
+                             "changes.", 11, INK))
+    b.append(d.text(40, 840, "On the refused lane err rises one edge before done, so a "
+                             "host that waits for done always reads a settled error.",
+                    11, INK))
     b.append(d.text(40, 862, "the periods are " + ", ".join(EXPECT_STATES) +
                              " as sampled from the machine's own state in both lanes: err "
                              "is settled on the edge that leaves EXEC, and the request "

@@ -597,3 +597,74 @@ it never checked. Rows are now parsed word-by-word, the CHECK dot is compared wi
 `README.md` said 52 tests; the head has 58, and the paragraph that explained the block
 counts invented a reason for the name store and called the microcode LUTRAM, none of
 which a primitive count establishes. Both are rewritten as results.
+
+## Round nine, and what it found in my own gates
+
+The ninth review read `16964c0` and said DO NOT MERGE again. Three of its four blockers
+are defects in the gates I had just strengthened, and the first is the worst of them:
+`tools/tb_m1.v` printed `GATE SIM FAILURES` and then called `$finish`, so
+`tools/gate_sim.sh` exited zero on a failing check. Every "GATE SIM OK" quoted before this
+round was true only because the checks happened to pass; nothing in the shell would have
+noticed if they had not.
+
+### 2026-12-15 — the independent gate can fail
+
+The testbench now ends in `$fatal(1, ...)` on the failure branch and `$finish` on the
+success branch. Proved by mutation, in a copy of the tree with `HP after reset` changed
+from 207 to 208:
+
+    $ sh tools/gate_sim.sh ; echo exit=$?
+    %Error: GATE SIM FAILURES: 1
+    exit=134
+
+and the unmutated tree still prints `GATE SIM OK` with exit 0. Two checks in that bench
+were the same shape as the ones this project keeps finding: the dangling `DEREF` compared
+`q` with the row it would have returned, and the live `DEREF` ran straight after a
+`READ_HEAP` of the same row, so a `DEREF` that never captured looked identical to one that
+did. Both now seed `q` with row 0, whose contents differ, and require it either unchanged
+or changed to row 207.
+
+### 2026-12-15 — the panel gate compares bytes, not status codes
+
+It took a set of porcelain lines and compared `after - before`, so an SVG that was already
+` M` could be overwritten with different bytes and stay ` M`. It now hashes the seven
+panels before and after and requires identical bytes, and takes that baseline before the
+synthesis subprocess. Caught immediately: with the new captions in place the gate failed
+on the three panels it had not yet been given, which is the check working rather than the
+check being in the way.
+
+### 2026-12-15 — the producer publishes nothing it did not finish
+
+`synth_m1.py` converted to Verilog before removing the old artifacts, and Yosys wrote the
+netlist directly to the published path, so a failure after `write_verilog` could leave a
+complete-looking file. The old pair is now removed before anything that can fail, Yosys
+writes `build/m1_netlist.v.partial`, and the netlist is renamed into place only after a
+zero exit; the manifest is still written last. `figures_model.inputs()` also lists
+`tools/figures_model.py`, which the producer imports: a rule that changes there changes
+what gets built. The negative test now seeds the old pair, has the stub write a partial
+file, and requires a marker to prove the failure path was reached.
+
+### 2026-12-15 — the tests that named a defect but could not reach it
+
+- FIG-17's `answers_malformed` returned `True` for every word, so it failed on the well
+  formed but dead boundary word before any malformed word was probed; it now delegates on
+  valid input and answers only malformed words, and the diagnostic is matched.
+- FIG-13 checked text positions, not the drawing. It now reads the shade rectangle, both
+  dashed marker lines and the height of the `start` row out of the SVG and compares them
+  with the samples.
+- FIG-16 did not check the prose it pairs with the RTL, so "reads row 0" for READ_STACK
+  would have passed; the two corrected rows are now compared by exact string, and the
+  error lists by set equality rather than containment.
+- the appendix probes malformed words at both heap tops.
+
+### Captions narrowed again
+
+The trace footer said start, `w_en` and `done` "line up" and that err rises before done in
+both lanes; only the refused lane's err rises. The command panel said the refusal "changes
+exactly three things", which describes reversals, and that `q` holds "the last good value"
+when it holds a seeded sentinel; and it put the latch in IDLE. The boot figure claimed
+adjacency of every cdr and NIL termination, when the checked property was: every cdr that
+is a cons points at the next row, each block's name characters chain and end in NIL, and
+every PLIST chain ends in NIL - a block is not a list, and one row per block ends its name
+list early. All three are now written as what is checked, and the name-list termination is
+now checked rather than only described.

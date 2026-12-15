@@ -1,15 +1,21 @@
-"""The figures are claims: this checks the claims, not the drawing.
+"""The figures are claims: this checks the claims, and where a claim is about a
+position on the page, that position.
 
-Three things are checked here, in increasing order of cost:
+What is checked here, in increasing order of cost:
 
 1. the numbers `figures_model` derives are the numbers the figures print;
 2. the rule the word plane colours is the rule the RTL implements, word for
    word, over the witness set the plane points at;
 3. the labels that used to drift (state names, function word, car and cdr) are
-   still the labels the source uses.
+   still the labels the source uses;
+4. the places a claim is a place: the trace's shade, its two marker lines and the
+   height of the `start` row are read out of the SVG and compared with the
+   samples, the legality rows are paired word by word with their decodings and
+   dots, and the command table's rows are compared with the sweep.
 
-Nothing here reads the SVG for its geometry. A figure whose pixels move but
-whose claims hold is not a bug; a figure whose claims move is.
+A figure whose pixels move but whose claims hold is not a bug; a figure whose
+claims move is. Between those two, the geometry above is checked because the
+drawing made it a claim.
 """
 
 import os
@@ -98,7 +104,8 @@ def _synthesis_root(tmp_path):
 
     shutil.copytree(os.path.join(ROOT, "src", "lisp15"), tmp_path / "src" / "lisp15")
     os.makedirs(tmp_path / "tools")
-    shutil.copy(os.path.join(ROOT, "tools", "synth_m1.py"), tmp_path / "tools")
+    for name in ("synth_m1.py", "figures_model.py"):
+        shutil.copy(os.path.join(ROOT, "tools", name), tmp_path / "tools")
     os.makedirs(tmp_path / "build")
     netlist = tmp_path / "build" / "m1_netlist.v"
     netlist.write_text("module top(); endmodule\n")
@@ -139,10 +146,13 @@ def test_a_manifest_that_binds_nothing_is_refused(tmp_path):
     with pytest.raises(AssertionError, match="changed since"):
         F.verify_provenance(netlist, root=tmp_path)
 
-    # and a source edited after the synthesis makes the manifest stale too
+    # and a source edited after the synthesis makes the manifest stale too. The netlist is
+    # restored first, so the diagnostic that fires has to be the source's and not the
+    # netlist's - both would otherwise report "changed since".
+    netlist.write_text("module top(); endmodule\n")
     manifest.write_text(json.dumps(complete))
     (tmp_path / "src" / "lisp15" / "m1.py").write_text("# edited after the synthesis\n")
-    with pytest.raises(AssertionError, match="changed since"):
+    with pytest.raises(AssertionError, match="m1.py"):
         F.verify_provenance(netlist, root=tmp_path)
 
 
@@ -157,19 +167,28 @@ def test_a_failed_synthesis_publishes_no_manifest(tmp_path):
     os.makedirs(tmp_path / "tools")
     for name in ("synth_m1.py", "figures_model.py"):
         shutil.copy(os.path.join(ROOT, "tools", name), tmp_path / "tools")
-    # an older netlist, whose bytes the failing run must not be able to vouch for
+    # an older netlist and its manifest, whose bytes the failing run must not be able to
+    # vouch for, and which it must not leave behind either
     os.makedirs(tmp_path / "build")
     (tmp_path / "build" / "m1_netlist.v").write_text("module top(); /* the old build */ endmodule\n")
+    (tmp_path / "build" / "m1_synth.inputs").write_text('{"stale": "manifest"}\n')
     os.makedirs(tmp_path / "bin")
     # amaranth itself shells out to yosys to emit Verilog, so the stub has to serve that
     # call and fail only the synthesis whose output this script publishes
     real = shutil.which("yosys")
     assert real, "these tests need the real yosys for amaranth's own conversion"
     failing = tmp_path / "bin" / "yosys"
+    # the failing branch writes a partial netlist first, which is what a yosys run that
+    # dies after write_verilog leaves behind - and a marker, so the test can show the
+    # failure path was reached rather than some earlier error
     failing.write_text("#!/bin/sh\n"
                        'for a in "$@"; do\n'
-                       '  case "$a" in *synth_ecp5*) echo "fake: synthesis failed" >&2;'
-                       " exit 1;; esac\n"
+                       '  case "$a" in *synth_ecp5*)\n'
+                       "    echo 'module top(); /* partial */ endmodule' > "
+                       "build/m1_netlist.v.partial\n"
+                       "    touch build/stub_ran\n"
+                       '    echo "fake: synthesis failed" >&2\n'
+                       "    exit 1;; esac\n"
                        "done\n"
                        f'exec "{real}" "$@"\n')
     failing.chmod(0o755)
@@ -179,7 +198,10 @@ def test_a_failed_synthesis_publishes_no_manifest(tmp_path):
     run = subprocess.run([sys.executable, "tools/synth_m1.py"], cwd=tmp_path, env=env,
                          capture_output=True, text=True)
     assert run.returncode != 0, run.stdout
+    assert (tmp_path / "build" / "stub_ran").exists(), "the stub never reached the failure"
     assert not (tmp_path / "build" / "m1_netlist.v").exists(), "a failed run left a netlist"
+    assert not (tmp_path / "build" / "m1_netlist.v.partial").exists(), \
+        "a failed run left its partial output behind"
     assert not (tmp_path / "build" / "m1_synth.inputs").exists(), \
         "a failed run published a manifest claiming it built the netlist"
 
@@ -247,7 +269,10 @@ def test_the_command_table_is_the_machines_behaviour():
         measured = sweep[name]["reads"] | sweep[name]["writes"]
         assert claimed == measured, (name, "region", claimed, measured)
         listed = {part.strip() for part in listing.split(",") if part.strip() != "-"}
-        assert sweep[name]["errors"] <= listed, (name, "errors", sweep[name]["errors"], listed)
+        # the seven contexts reach every guard this milestone has, so the two sets are
+        # equal: a row that lists an error it can never raise is as wrong as one that
+        # omits an error it can
+        assert sweep[name]["errors"] == listed, (name, "errors", sweep[name]["errors"], listed)
 
     # a read of the stack reads the row it is handed; the frame on top is POP's business
     read = probe(CMD_READ_STACK, a=5, sp=0)
@@ -260,11 +285,17 @@ def test_the_command_table_is_the_machines_behaviour():
     assert probe(CMD_ATOM, a=cons)["q"] == O.NIL
     assert probe(CMD_ATOM, a=O.NIL)["q"] == O.t()
 
-    # the rows say that, and the table does not present itself as a behavioural check
-    assert "sp-1" in C.COMMANDS[CMD_POP][1] and "sp-1" in C.COMMANDS[CMD_POP][2]
-    assert "sp-1" not in C.COMMANDS[CMD_READ_STACK][1]
-    assert "sp-1" not in C.COMMANDS[CMD_READ_STACK][2]
-    assert "NIL for a cons" in C.COMMANDS[CMD_ATOM][2]
+    # The rows say that, in the words that were wrong. Checking only for the absence of
+    # "sp-1" would accept "reads row 0", and checking only for "NIL for a cons" would
+    # accept "NIL for a cons, NIL otherwise" - both false, both passing.
+    assert C.COMMANDS[CMD_POP][1] == "reads the frame at sp-1", C.COMMANDS[CMD_POP][1]
+    assert C.COMMANDS[CMD_POP][2] == "the 90-bit frame, sp-1", C.COMMANDS[CMD_POP][2]
+    assert C.COMMANDS[CMD_READ_STACK][1] == "reads row a", C.COMMANDS[CMD_READ_STACK][1]
+    assert C.COMMANDS[CMD_READ_STACK][2] == "the 90-bit frame at a", \
+        C.COMMANDS[CMD_READ_STACK][2]
+    assert C.COMMANDS[CMD_ATOM][2] == "NIL for a cons, T for other valid objects", \
+        C.COMMANDS[CMD_ATOM][2]
+    # and the table does not present itself as a behavioural check
     text = (C.__doc__ or "") + (C.main.__doc__ or "")
     assert "behaviour" not in text and "inventory" in text
 
@@ -332,7 +363,7 @@ def legality_rows():
 
 def test_labels_that_used_to_drift():
     """FIG-06 - the labels the review caught are the source's
-    Claims: car is low in a cons row, the symbol index is low in a record, a function word has bit 15, and the trace uses IDLE, EXEC, DONE
+    Claims: car is low in a cons row, the symbol index is low in a record, a function word has bit 15, and each legality row's decoding belongs to that row's word
     """
     # car is the low half of a cons row, and the field ruler must say so
     fields = F.fields()
@@ -401,15 +432,24 @@ def test_the_legality_checks_fail_when_liveness_is_wrong():
     rl.claims(rows)                                   # the module's predicate agrees
 
     def answers_malformed(word, hp):
-        return True                                   # malformed words reported live
+        """Correct everywhere except that it answers malformed words instead of raising.
 
-    with pytest.raises(AssertionError):
+        It has to delegate on valid input: a mutant that simply returns True fails on the
+        well formed but dead boundary word first, and would pass this test without ever
+        reaching the defect it is named for.
+        """
+        try:
+            return O.is_live(word, hp)
+        except O.InvalidObject:
+            return True
+
+    with pytest.raises(AssertionError, match="CHECK refuses"):
         rl.claims(rows, live=answers_malformed)
 
     def ignores_the_heap_top(word, hp):
         return O.is_live(word, 1 << 20)               # 0x100CF reads live at hp 207
 
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError, match="live at hp"):
         rl.claims(rows, live=ignores_the_heap_top)
 
 
@@ -601,3 +641,37 @@ def test_trace_markers_sit_on_the_sampled_events():
     _, y = only("done rises; obj and hp capture")
     _, y_refused = only("done rises; nothing captured")
     assert 130 < y < 470 < y_refused, (y, y_refused)
+
+    # the drawing, not only the words: the shade covers the strobing period in the lane
+    # that strobes and is absent in the lane that does not, both marker lines stand on
+    # their own edges, and the start row is drawn high in the EXEC period
+    svg_root = ET.fromstring(svg("m1-traces.svg"))
+    ns = "{http://www.w3.org/2000/svg}"
+    shades = [(float(el.get("x")), float(el.get("width")))
+              for el in svg_root.iter(ns + "rect")
+              if el.get("fill") == "#fff7ed" and el.get("stroke") == "none"]
+    assert len(shades) == 1, shades
+    sx, sw = shades[0]
+    assert abs(sx - (rt.X0 + strobe_i * step)) < 1.0 and abs(sw - step) < 1.0, shades
+
+    dashes = [(float(el.get("x1")), float(el.get("y1")), el.get("stroke"))
+              for el in svg_root.iter(ns + "line") if el.get("stroke-dasharray")]
+    for top in rt.LANE_TOPS:
+        hits = [d for d in dashes if abs(d[1] - (top + 40)) < 0.5]
+        assert len(hits) == (2 if top == rt.LANE_TOPS[1] else 1), (top, hits)
+        assert any(abs(h[0] - (rt.X0 + done_i * step)) < 1.0 for h in hits), (top, hits)
+        if top == rt.LANE_TOPS[1]:
+            assert any(abs(h[0] - (rt.X0 + err_i * step)) < 1.0 and h[2] == "#b91c1c"
+                       for h in hits), hits
+
+    dots = [(round(float(el.get("cx"))), round(float(el.get("cy"))))
+            for el in svg_root.iter(ns + "circle")]
+    for base in (top + 72 for top in rt.LANE_TOPS):
+        high = {x for x, y in dots if abs(y - (base - 10)) <= 1}
+        low = {x for x, y in dots if abs(y - (base + 10)) <= 1}
+        exec_x = round(rt.X0 + strobe_i * step + 2)
+        idle_x = round(rt.X0 + 2)
+        assert exec_x in high and exec_x not in low, \
+            f"start is not drawn high in the EXEC period at y {base}: {sorted(high)}"
+        assert idle_x in low and idle_x not in high, \
+            f"start is drawn high while idle at y {base}"

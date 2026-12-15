@@ -1,5 +1,5 @@
 #!/bin/sh
-# Independent gate-level check of the emitted Verilog (M1).
+# Independent simulation of the emitted Verilog (build/m1.v), not of the mapped netlist.
 # iverilog cannot run this file: yosys-style always @* temporaries make
 # fsm_state go X at the first clock edge. Verilator and Amaranth agree.
 set -e

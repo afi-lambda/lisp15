@@ -48,20 +48,23 @@ def main():
     ports = [top.clk, top.start, top.cmd, top.a, top.b, top.din,
              top.q, top.obj, top.err, top.hp, top.sp, top.done]
     os.makedirs("build", exist_ok=True)
-    open("build/m1.v", "w").write(verilog.convert(top, name="top", ports=ports))
-    print("wrote build/m1.v")
-    # The old netlist and its manifest go first. If this run fails, nothing is left that
-    # a later run - or a figure - could mistake for its output: a yosys failure with an
-    # older netlist still on disk used to leave that file stamped with the new inputs.
+    # The old netlist and its manifest go first, before anything that can fail. If this
+    # run does not finish, nothing is left that a later run - or a figure - could mistake
+    # for its output: a failure with an older netlist still on disk used to leave that
+    # file stamped with the new inputs.
     netlist, manifest = "build/m1_netlist.v", "build/m1_synth.inputs"
-    for stale in (netlist, manifest):
+    partial = netlist + ".partial"
+    for stale in (netlist, manifest, partial):
         if os.path.exists(stale):
             os.remove(stale)
-    # one yosys run writes the mapped netlist and the statistics that count it, so the
-    # file the figures read is the file this run produced
+    open("build/m1.v", "w").write(verilog.convert(top, name="top", ports=ports))
+    print("wrote build/m1.v")
+    # One yosys run writes the mapped netlist and the statistics that count it. It writes
+    # to a partial file: yosys writes the netlist before the run ends, so a failure after
+    # that point would otherwise leave a complete-looking file at the published path.
     r = subprocess.run(
         ["yosys", "-p", "read_verilog build/m1.v; synth_ecp5 -top top; "
-                       "write_verilog build/m1_netlist.v; stat"],
+                       f"write_verilog {partial}; stat"],
         capture_output=True, text=True,
     )
     out = r.stdout + r.stderr
@@ -82,11 +85,14 @@ def main():
             print(f"{name:12s} {cells[name]}")
     print("total cells", sum(cells.values()))
     if r.returncode != 0:
+        if os.path.exists(partial):
+            os.remove(partial)
         print("yosys failed", r.returncode, "- no netlist, no manifest")
         sys.exit(1)
-    if not os.path.exists(netlist):
+    if not os.path.exists(partial):
         print("yosys reported success and wrote no netlist")
         sys.exit(1)
+    os.replace(partial, netlist)
     # Content-addressed provenance, written only now: a manifest beside a netlist is a
     # claim that this run produced that file, so it may not be written before the run
     # has finished and the file is there.
