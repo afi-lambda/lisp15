@@ -31,7 +31,7 @@ import m2_spec as S                  # noqa: E402
 
 OUT = os.path.join(HERE, "..", "docs", "arch")
 
-W, H = 1240, 900
+W, H = 1240, 986
 INK = d.INK
 HEAP_C = "#0f766e"                   # a read of the heap
 SYMS_C = "#6d28d9"                   # a read of the symbol region
@@ -53,12 +53,43 @@ STATE_WORDS = {"$hp": "hp", "$interned": "interned count", "$symbol_slots": 512,
                "$function_limit": 64, "$char_limit": 128}
 
 
-def predicate(spec, cls):
-    """The classifier's own tests for a class, rendered as the rule that decides it.
+def tests_of(spec, rule):
+    """One rule's tests, in the spec's own notation."""
+    bits = []
+    for t in rule:
+        f, op, val = t["field"], t["op"], t["value"]
+        if f == "tag":
+            bits.append(f"tag {val}")
+        elif op == "eq":
+            bits.append(f"{f} = {val}")
+        elif op == "lt":
+            shown = STATE_WORDS.get(val, val) if isinstance(val, str) and \
+                val.startswith("$") else val
+            bits.append(f"{f} < {shown}")
+        elif op == "gte":
+            shown = STATE_WORDS.get(val, val) if isinstance(val, str) and \
+                val.startswith("$") else val
+            bits.append(f"{f} \u2265 {shown}")
+        elif op == "bits_nonzero":
+            bits.append(f"bits {val[0]}:{val[1]} \u2260 0")
+        elif op == "bits_zero":
+            bits.append(f"bits {val[0]}:{val[1]} = 0")
+    return bits
 
-    The rules are ordered and first match wins, so the raw condition of a later rule can
-    contain a test an earlier rule already claimed - drawing it would say the class
-    needs something it does not. The exclusion is stated instead of the redundant test.
+
+def rule_number(spec, cls):
+    """Which rule decides a class, counting from one, or None if several do."""
+    rules = spec["classifier"]["rules"]
+    hits = [i + 1 for i, r in enumerate(rules) if r["class"] == cls]
+    return hits[0] if len(hits) == 1 else None
+
+
+def predicate(spec, cls):
+    """A class's own tests, labelled with the rank of the rule that decides it.
+
+    The rules are ordered and the first match decides, so a class decided by rule 4 does
+    not need the tests of rules 1-3 repeated beside it. The panel prints the whole ordered
+    list underneath, which is the only honest way to show what "first match" means.
     """
     if cls == "invalid":
         return "whatever the encoding test rejects"
@@ -228,10 +259,10 @@ def main(argv):
                   "every class of 18-bit word, classified by tag, payload and "
                   "liveness, and what each of the two new commands does with it")
     body.append(d.text(40, 78,
-                       f"CDR accepts {len(cdr_lanes)} classes through two read paths - a "
-                       f"row's cdr and a record's plist - and NIL rides the second as "
-                       f"symbol 0. CAR accepts {len(car_lanes)} class through one path. "
-                       f"Everything else in {total:,} words is refused without a strobe.",
+                       f"CDR accepts {len(cdr_lanes)} classes through two read paths: a row's "
+                       f"cdr and a record's plist, with NIL on the second as symbol 0. CAR "
+                       f"accepts {len(car_lanes)} class, one path. All other words are refused "
+                       f"before any strobe.",
                        10, INK, weight="bold"))
 
     body.append(d.rect(1004, 22, 196, 26, "#fef3c7", "#b45309", rx=4, sw=1.1, dash="4 3"))
@@ -250,8 +281,10 @@ def main(argv):
                            "#e2e8f0", rx=3, sw=0.9))
         body.append(d.text(COL_NAME + indent + 8, y + 18, cls, 10.5, INK, mono=True))
         if cls != "nil":
-            body.append(d.text(COL_NAME + indent + 8, y + 33, predicate(spec, cls), 7.5,
-                               d.MUTED, mono=True))
+            rank = rule_number(spec, cls)
+            label = f"rule {rank}: " if rank else "rules: "
+            body.append(d.text(COL_NAME + indent + 8, y + 33, label + predicate(spec, cls),
+                               7.5, d.MUTED, mono=True))
         if cls == "nil":
             body.append(d.text(COL_NAME + indent + 8, y + 33,
                                "symbol 0, same cell as above", 7, SYMS_C))
@@ -362,14 +395,24 @@ def main(argv):
         body.append(d.text(x, gy, text, 8, GHOST))
         x += 10 + 4.9 * len(text)
 
-    body.append(d.text(40, 866,
-                       "generated from docs/m2/m2-spec.json by tools/render_m2.py, which "
-                       "runs the spec's validator first and refuses to draw if a claim "
-                       "stops holding. The banner is the spec's own status: the lanes are "
-                       "simulated, not measured on the board. Predicates are the conditions "
-                       "the spec states; the rules are tried in order and the first match "
-                       "decides, so a later rule may repeat a test an earlier one claimed.",
-                       8, d.MUTED))
+    rules = spec["classifier"]["rules"]
+    body.append(d.text(40, 826, "the classifier's rules, in the order it tries them",
+                       10, INK, weight="bold"))
+    for i, rule in enumerate(rules):
+        col = 40 + (i // 7) * 610
+        row = 844 + (i % 7) * 14
+        body.append(d.text(col, row, f"{i + 1}. {rule['class']}", 8.5, INK, mono=True))
+        body.append(d.text(col + 120, row, ", ".join(tests_of(spec, rule["all"])), 7.5,
+                           d.MUTED, mono=True))
+
+    body.append(d.text(40, 946,
+                       "generated from docs/m2/m2-spec.json by tools/render_m2.py, which runs "
+                       "the validator and then the fixture runner, and refuses to draw if "
+                       "either fails.", 8, d.MUTED))
+    body.append(d.text(40, 960,
+                       "The banner is the spec's own status. The list above is the rule order "
+                       "the spec states, invalid rules included; the class column names the "
+                       "rank of the rule that decides it.", 8, d.MUTED))
 
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, "m2-dispatch.svg")

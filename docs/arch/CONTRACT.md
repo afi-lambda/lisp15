@@ -6,7 +6,8 @@ figure generated from the code cannot tell you a behaviour is missing from the
 drawing, only that the drawing matches the code.
 
 The set is a sequence of eight, not an inventory of eight. The first seven
-teach M1, which is built; the eighth specifies M2, which is not. Each owns one coordinate
+teach M1, which is built and on a board; the eighth documents M2, which is implemented and
+simulated but has no bitstream. Each owns one coordinate
 system or one moment, and the reader walks them in order:
 
 - **floorplan** — one scale for every region: rows vertical, bits horizontal,
@@ -47,7 +48,7 @@ and the port list, which is now a row of the floor plan rather than a box.
 | O9 | every opcode and its architectural effect | command atlas, command table (text) | one fixture per command, listed by the checker; `test_figures.py::test_command_sweep_claims` |
 | O10 | which error wins, and that a failure changes nothing | command panel, traces, command table | `test_cons_rejects_invalid_operands`, `test_cons_issues_no_read_strobe`, `test_heap_04_exhaustion`, `test_stk_02_overflow` |
 | O11 | boot image composition and size, and how a symbol reaches its name | boot image panel, `M1-EXIT.md`, floorplan occupancy | `test_boot_counts`, `test_boot_matches_golden`, `figures_model.boot_rows`, `test_figures.py::test_boot_image_claims` |
-| O13 | what M2 adds, class by class, and that none of it is built yet | M2 dispatch, `docs/m2/M2-SPEC.md` | `tools/m2_spec.py --check`, `test_figures`-style panel tests in `tests/test_m2_spec.py` |
+| O13 | what M2 adds, class by class, and that it is simulated and not on a board | M2 dispatch, `docs/m2/M2-SPEC.md` | `tools/m2_spec.py --check`, `tools/m2_run.py` over the fixture table, `tests/test_m2_spec.py` |
 | O12 | which words are objects, and which of those may be dereferenced | wordplane (whole domain), legality (witnesses) | `test_obj_01_check_and_deref_are_different`, `figures_model.plane_claims`, `test_figures.py::test_plane_rule_is_the_rtl_rule` |
 
 ## Deliberately not drawn

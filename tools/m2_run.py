@@ -73,7 +73,12 @@ class Machine:
                     ctx.set(self.dut.obj, step["obj"])
                 await ctx.tick()
                 idle = snapshot(ctx, self.dut)
+                # IDLE with the request already asserted, before the latch: a strobe
+                # gated by `start` would appear here and nowhere else, and the previous
+                # version sampled only with start low, which made it invisible
                 ctx.set(self.dut.start, 1)
+                await ctx.delay(1e-9)
+                armed = snapshot(ctx, self.dut)
                 edges = []
                 for edge in range(3):
                     await ctx.tick()
@@ -82,7 +87,7 @@ class Machine:
                     edges.append(snapshot(ctx, self.dut))
                 ctx.set(self.dut.start, 0)
                 await ctx.tick()
-                out.append({"idle": idle, "edges": edges})
+                out.append({"idle": idle, "armed": armed, "edges": edges})
 
         self.sim.add_testbench(bench)
         self.sim.add_clock(1e-6)
@@ -108,6 +113,8 @@ def check_result(txn, region, addr, want_q, before):
     """An accepted read: the shape of the transaction, then its value."""
     idle, edges = txn["idle"], txn["edges"]
     assert strobes(idle) == set(), f"strobe before the command was issued: {strobes(idle)}"
+    assert strobes(txn["armed"]) == set(), \
+        f"strobe in IDLE with the request asserted: {strobes(txn['armed'])}"
     assert [e["done"] for e in edges] == [0, 0, 1], [e["done"] for e in edges]
     # measured: err is cleared on the edge that latches the command, so the EXEC cycle
     # reads 0 whatever the last command left behind, and stays 0 for an acceptance
@@ -129,6 +136,8 @@ def check_refusal(txn, code, before):
     """A refusal: nothing strobes, on any edge, and nothing moves."""
     idle, edges = txn["idle"], txn["edges"]
     assert strobes(idle) == set(), f"strobe before the command was issued: {strobes(idle)}"
+    assert strobes(txn["armed"]) == set(), \
+        f"strobe in IDLE with the request asserted: {strobes(txn['armed'])}"
     for i, edge in enumerate(edges):
         assert strobes(edge) == set(), (i, strobes(edge))
     assert [e["done"] for e in edges] == [0, 0, 1], [e["done"] for e in edges]
@@ -145,17 +154,21 @@ def check_refusal(txn, code, before):
 
 
 def check_cons(txn, before, a, b):
-    """CONS writes one row at hp and nothing else."""
+    """CONS writes one row at hp and nothing else, and moves nothing else."""
     idle, edges = txn["idle"], txn["edges"]
-    assert strobes(idle) == set(), strobes(idle)
+    assert strobes(idle) == set() and strobes(txn["armed"]) == set(), strobes(idle)
     assert strobes(edges[0]) == {("heap", "w_en")}, strobes(edges[0])
     assert edges[0]["heap"]["w_addr"] == before["hp"], \
         (edges[0]["heap"]["w_addr"], before["hp"])
     assert strobes(edges[1]) == set() and strobes(edges[2]) == set()
-    assert [e["done"] for e in edges] == [0, 0, 1]
+    assert [e["done"] for e in edges] == [0, 0, 1], [e["done"] for e in edges]
+    assert idle["err"] == before["err"] and [e["err"] for e in edges] == [0, 0, 0], \
+        (idle["err"], [e["err"] for e in edges])
+    # q is not the CONS answer, so it must not move; sp is not touched either
+    assert all(e["q"] == before["q"] for e in edges), "CONS moved q"
+    assert all(e["sp"] == before["sp"] for e in edges), "CONS moved sp"
     assert edges[2]["hp"] == before["hp"] + 1
     assert edges[2]["obj"] == (O.TAG_CONS << O.TAG_SHIFT) | before["hp"]
-    assert edges[2]["err"] == 0
 
 
 def state_of(edges):
@@ -212,7 +225,19 @@ def run_fixture(fx, spec, codes):
         extra = [{"cmd": CDR, "a": O.integer(7)}]
     machine = Machine(built.image())
     steps = list(setup) + list(extra)
+    # read every row a CONS was supposed to build, on this DUT, before scoring the
+    # command: a list whose rows were never written would otherwise be compared as zeros
+    readbacks = []
+    for row in sorted(built.machine_rows):
+        readbacks.append((len(steps), row))
+        steps.append({"cmd": M1.CMD_READ_HEAP, "a": row})
+    scored = len(steps)
     steps.append({"cmd": dict(M1.M2.COMMANDS)[fx["command"]], "a": word, "b": other})
+    if fx["command"] == "CONS":
+        # the payload is only visible by reading the row back, and a CONS that writes the
+        # wrong 36 bits at the right address would otherwise pass: follow it with a
+        # READ_HEAP on the row it just allocated
+        steps.append({"cmd": M1.CMD_READ_HEAP, "a": built.hp})
     # the prime is set before the first transaction and never again, so a refusal is
     # measured against the result the previous command really left in q
     steps[0].setdefault("q", PRIME_Q)
@@ -236,22 +261,36 @@ def run_fixture(fx, spec, codes):
         assert push_txn["edges"][2]["sp"] == 1, "the setup PUSH did not move sp"
         assert strobes(push_txn["edges"][0]) == {("stack", "w_en")}
     if fx["id"] == "M2-F38":
-        assert out[-2]["edges"][2]["err"] == codes["invalid"], "the refusal did not refuse"
+        # the refused CDR is the first extra, after whatever setup the operand needed
+        assert out[len(setup)]["edges"][2]["err"] == codes["invalid"], \
+            "the refusal did not refuse"
+    for index, row in readbacks:
+        got = out[index]["edges"][2]["q"]
+        want = O.make_cell(*built.rows[row])
+        assert got == want, (fx["id"], f"row {row}", hex(got), hex(want))
+        assert out[index]["edges"][2]["err"] == 0, (fx["id"], f"row {row} read refused")
     if fx["id"] == "M2-F43":
-        # equal contents, established by reading both rows back through the machine
+        # distinct pointers, both reading the same packed cell
         rows = [O.index_of(word), O.index_of(other)]
-        ports = Machine(built.image()).run(
-            [{"cmd": M1.CMD_READ_HEAP, "a": r} for r in rows])
-        assert ports[0]["edges"][2]["q"] == ports[1]["edges"][2]["q"], \
-            "the two lists must hold the same words"
+        assert rows[0] != rows[1], "the two lists must be separate pairs"
+        got = [out[i]["edges"][2]["q"] for i, r in readbacks if r in rows]
+        assert len(got) == 2 and got[0] == got[1], (fx["id"], [hex(g) for g in got])
 
-    txn = out[-1]
-    before = state_of(out[-2]["edges"]) if len(out) > 1 else {"hp": built.hp, "sp": 0,
-                                                              "err": 0}
-    before["q"] = out[-2]["edges"][2]["q"] if len(out) > 1 else PRIME_Q
-    before["obj"] = out[-2]["edges"][2]["obj"] if len(out) > 1 else PRIME_OBJ
+    txn = out[scored]
+    # the state before the scored command: the transaction just before it, or the state
+    # the image boots with when the command is the first thing the machine does
+    if scored:
+        before = state_of(out[scored - 1]["edges"])
+    else:
+        before = {"hp": built.boot_hp, "sp": 0, "err": 0, "q": PRIME_Q,
+                  "obj": PRIME_OBJ}
+
     if fx["command"] == "CONS":
         check_cons(txn, before, word, other)
+        readback = out[scored + 1]["edges"][2]
+        want = O.make_cell(word, other)
+        assert readback["q"] == want, (fx["id"], hex(readback["q"]), hex(want))
+        assert readback["err"] == 0, (fx["id"], "the readback refused")
         return fx["id"]
 
     if fx["command"] in ("ATOM", "EQ", "NULL", "CHECK"):
@@ -286,7 +325,17 @@ def run_fixture(fx, spec, codes):
         if fx["id"] == "M2-F44":
             assert want != 0x10003, "record 0's plist must have been patched"
     else:
-        check_refusal(txn, codes["invalid"], before)
+        want = fx["expect"].get("err")
+        if want is None:
+            want = codes["invalid"]
+        # the spec's own action for this class may name a different refusal: if it does,
+        # the panel would print one code while the machine raised another
+        act = spec["actions"].get(fx["command"].lower(), {}).get(cls)
+        if isinstance(act, dict) and act.get("refuse") is not None:
+            named = act["refuse"]
+            resolved = codes.get(named, named) if isinstance(named, str) else named
+            assert resolved == want, (fx["id"], named, resolved, want)
+        check_refusal(txn, want, before)
     return fx["id"]
 
 

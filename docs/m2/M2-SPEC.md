@@ -23,8 +23,9 @@ four kinds of statement apart.
 `simulated` exists because the merge review of 2026-12-15 made the point that kind and
 verification are different questions: a requirement does not become a fact about M1 by
 passing a simulation, and calling it `derived` would be a lie in the other direction.
-Six claims are simulated — M2-02, M2-04, M2-09, M2-10, M2-11, M2-12, M2-13 — and what
-is left as `commitment` is what no simulator can answer.
+Six claims are simulated — M2-02, M2-04, M2-09, M2-10, M2-12, M2-13 — and M2-11 is
+`synthesis`: it is about what the mapper did, which no fixture can observe. What is left
+as `commitment` is what neither a simulator nor a synthesis run can answer.
 
 Version 0.1 had two kinds and used `derived` for things that were really M2 design:
 the fact is M2-01 in this version, and the commitment that chooses the codes is

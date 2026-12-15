@@ -56,7 +56,8 @@ def test_m2_spec_kinds_are_declared():
     ids = [c["id"] for c in spec["claims"]]
     assert len(ids) == len(set(ids)), "claim ids must be unique"
     for claim in spec["claims"]:
-        assert claim["kind"] in ("derived", "simulated", "commitment", "decision"), claim["id"]
+        assert claim["kind"] in ("derived", "simulated", "synthesis", "commitment",
+                                "decision"), claim["id"]
         assert claim["statement"].strip() and claim["source"].strip(), claim["id"]
         if claim["kind"] == "commitment":
             assert claim.get("checked_by"), claim["id"]

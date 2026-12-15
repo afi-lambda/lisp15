@@ -172,6 +172,21 @@ def check_actions(spec):
     return True
 
 
+def _quiet():
+    """Amaranth warns about every probe it is asked to lay out and never elaborate."""
+    import contextlib
+    import warnings
+
+    from amaranth.hdl._ir import UnusedElaboratable
+
+    @contextlib.contextmanager
+    def ctx():
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", category=UnusedElaboratable)
+            yield
+    return ctx()
+
+
 def rule_of(spec, cls):
     """A class's own condition, as the classifier states it."""
     for rule in spec["classifier"]["rules"]:
@@ -203,6 +218,14 @@ def check_derived(spec):
     assert v2["cdr"] < 2 ** v2["cmd_width_after"] == 32
     assert dict(M.M2.COMMANDS)["CAR"] == v2["car"]
     assert dict(M.M2.COMMANDS)["CDR"] == v2["cdr"]
+    # the widened port, measured on the elaborator: five bits, and exactly two commands
+    # added to the machine's own table rather than to a copy of it
+    with _quiet():
+        m2_width = M.M2(img).cmd.shape().width
+    assert m2_width == v2["cmd_width_after"] == 5, (m2_width, v2["cmd_width_after"])
+    added = {name: code for name, code in M.M2.COMMANDS
+             if name not in dict(M.M1.COMMANDS)}
+    assert added == {"CAR": v2["car"], "CDR": v2["cdr"]}, added
     assert len(M.M2.COMMANDS) == v2["commands_after"] if "commands_after" in v2 else True
     assert M.M2(img).cmd.shape().width == v2["cmd_width_after"]
 
@@ -381,10 +404,17 @@ def check_claims(spec):
     ids = [c["id"] for c in spec["claims"]]
     assert len(ids) == len(set(ids)), "claim ids must be unique"
     for c in spec["claims"]:
-        assert c["kind"] in ("derived", "simulated", "commitment", "decision"), c["id"]
+        assert c["kind"] in ("derived", "simulated", "synthesis", "commitment",
+                             "decision"), c["id"]
         assert c["statement"].strip() and c["source"].strip(), c["id"]
         if c["kind"] == "commitment":
             assert c.get("checked_by"), f"{c['id']} needs checked_by"
+        if c["kind"] == "synthesis":
+            # synthesis evidence names its builds and cites no fixture: a CAR/CDR
+            # fixture cannot observe how many block RAMs the mapper used
+            assert c.get("verified_how") and c.get("build"), c["id"]
+            assert not c.get("verified_by"), \
+                f"{c['id']} is synthesis evidence and cannot be cited by a fixture"
         if c["kind"] == "simulated":
             # the whole point of this kind: a claim that says simulation checked it has to
             # name fixtures, and the fixture table has to say the same thing back. A stub
@@ -415,7 +445,7 @@ def check_claims(spec):
     assert spec["status"] in ("proposed", "implemented-in-simulation", "implemented")
     # claims are one of three kinds, plus the one that says "checked in simulation"
     kinds = {c["kind"] for c in spec["claims"]}
-    assert kinds <= {"derived", "simulated", "commitment", "decision"}, kinds
+    assert kinds <= {"derived", "simulated", "synthesis", "commitment", "decision"}, kinds
     _v2 = claim(spec, "M2-02")["value"]
     _img = _boot.build_boot()
     present = (hasattr(_M, "M2")
