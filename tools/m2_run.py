@@ -102,7 +102,8 @@ def snapshot(ctx, dut):
     for name in REGIONS:
         region = getattr(dut, name)
         snap[name] = {"r_en": ctx.get(region.r_en), "w_en": ctx.get(region.w_en),
-                      "r_addr": ctx.get(region.r_addr), "w_addr": ctx.get(region.w_addr)}
+                      "r_addr": ctx.get(region.r_addr), "w_addr": ctx.get(region.w_addr),
+                      "w_data": ctx.get(region.w_data)}
     return snap
 
 
@@ -216,6 +217,10 @@ def check_cons(txn, before, a, b):
     assert strobes(edges[0]) == {("heap", "w_en")}, strobes(edges[0])
     assert edges[0]["heap"]["w_addr"] == before["hp"], \
         (edges[0]["heap"]["w_addr"], before["hp"])
+    # the payload the row is written with: two operands in one cell, and the check that a
+    # wrong operand would fail rather than pass on the address alone
+    assert edges[0]["heap"]["w_data"] == O.make_cell(a, b), \
+        (hex(edges[0]["heap"]["w_data"]), hex(O.make_cell(a, b)))
     assert strobes(edges[1]) == set() and strobes(edges[2]) == set()
     assert [e["done"] for e in edges] == [0, 0, 1], [e["done"] for e in edges]
     assert idle["err"] == before["err"] and [e["err"] for e in edges] == [0, 0, 0], \
@@ -292,6 +297,9 @@ def run_fixture(fx, spec, codes):
             steps.append({"cmd": M1.CMD_NULL, "a": O.NIL})
         readbacks.append((len(steps), row))
         steps.append({"cmd": M1.CMD_READ_HEAP, "a": row})
+    # every CONS the setup runs is checked as a CONS, against the state it starts from, so
+    # a setup row that was written to the wrong address or with the wrong operands cannot
+    # pass as "the list was built"
     steps += list(extra)
     scored = len(steps)
     steps.append({"cmd": dict(M1.M2.COMMANDS)[fx["command"]], "a": word, "b": other})
@@ -309,7 +317,13 @@ def run_fixture(fx, spec, codes):
     if out:
         credited.append("setup")
 
-    # the setup has to be checked before the fixture means anything
+    # the setup has to be checked before the fixture means anything: every CONS it runs is
+    # a CONS, checked against the state the previous step left
+    prior = {"hp": built.boot_hp, "sp": 0, "err": 0, "q": PRIME_Q, "obj": PRIME_OBJ}
+    for i, step in enumerate(setup):
+        if step.get("cmd") == M1.CMD_CONS:
+            check_cons(out[i], prior, step["a"], step["b"])
+        prior = state_of(out[i]["edges"])
     setup_edges = len(setup) + len(extra)
     if fx["id"] == "M2-F18":
         assert out[setup_edges - 1]["edges"][2]["err"] == 0, "the setup CAR failed"
@@ -437,8 +451,10 @@ def run_all(spec=None, table=None):
     out = machine.run(steps)
     # the operand is live only if the setup CONS succeeded, wrote its row and moved hp
     for i, txn in enumerate(out[:len(setup_steps)]):
+        step = setup_steps[i]
+        assert step["cmd"] == M1.CMD_CONS, ("the sweep's setup is not a CONS", step)
         check_cons(txn, {"hp": built.boot_hp + i, "sp": 0, "err": 0, "q": PRIME_Q,
-                         "obj": PRIME_OBJ}, 0, 0)
+                         "obj": PRIME_OBJ}, step["a"], step["b"])
     last = state_of(out[len(setup_steps) - 1]["edges"])
     assert last["hp"] == built.hp, ("the sweep's setup did not reach the modelled row", last)
     after = last
