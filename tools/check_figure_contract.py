@@ -88,8 +88,10 @@ def main():
     print(f"{'code':>4}  {'command':<11} {'region':<11} {'effect':<22} "
           f"{'capture':<26} {'error':<18} tested by")
     print("-" * 128)
-    for code, const in commands():
-        name = const[4:]
+    for code, name in commands():
+        # the name is already a command name; slicing it was left over from when this
+        # table was keyed by CMD_* constants and printed them clipped
+
         if code not in COMMANDS:
             problems.append(f"command {name} ({code}) has no row in this table")
             continue

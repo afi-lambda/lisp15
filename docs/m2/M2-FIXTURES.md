@@ -1,6 +1,6 @@
 # M2 fixtures
 
-Version 0.2, 2026-12-14. Data: `m2-fixtures.json`. Validator and
+Version 0.3, 2026-12-14. Data: `m2-fixtures.json`. Validator and
 renderer: `tools/m2_fixtures.py`, which regenerates this file (`--write`) and refuses
 to pass (`--check`) if a fixture's expectation stops following from
 `docs/m2/m2-spec.json`.
@@ -78,9 +78,9 @@ them back.
 | M2-F16 | M2-05 | `CAR` | `(CAR 0x1F0CF)` | invalid | no read, no write | 4 |
 | M2-F17 | M2-06 | `CDR` | CDR of symbol 26 | dead_symbol | no read, no write | 4 |
 | M2-F18 | M2-12 | `CDR` | a successful CAR, then `(CDR 7)` | fixnum | no read, no write | 4 |
-| M2-F19 | M2-12 | `CAR` | `(CAR` of the row at `hp`)`, hp advanced by CONS and sp by PUSH | dead_cons | no read, no write | 4 |
+| M2-F19 | M2-12 | `CAR` | `(CAR 7)` after a CONS and a PUSH have moved hp and sp | fixnum | no read, no write | 4 |
 | M2-F20 | M2-14 | `CODE_18` | codes 18 to 31 with a live cons, so an alias to a reading or writing command shows up | n/a | no read, no write | 5 |
-| M2-F21 | M2-13 | `CAR` | CAR of a live row whose car is 0x1F0CF | live_cons | heap → car 17:0 = 0x1F0CF | ok |
+| M2-F21 | M2-13 | `CAR` | `(CAR` of a live row whose car is 0x18003`)` | live_cons | heap → car 17:0 = 0x18003 | ok |
 | M2-F22 | M2-18 | `ATOM` | `(ATOM 'NUMBERP)` | live_symbol | q = 0x20001 | ok |
 | M2-F23 | M2-18 | `ATOM` | `(ATOM '(NUMBERP GREATERP))` | live_cons | q = 0x20000 | ok |
 | M2-F24 | M2-18 | `ATOM` | `(ATOM NIL)` | nil | q = 0x20001 | ok |
@@ -102,8 +102,13 @@ them back.
 | M2-F40 | M2-06 | `CAR` | `(CAR` of row `hp-1` after one CONS of PLUS`)` | live_cons | heap → car 17:0 = 0x20014 | ok |
 | M2-F41 | M2-13 | `CDR` | `(CDR` of `(NUMBERP . 42)`)` | live_cons | heap → cdr 35:18 = 0x0002A | ok |
 | M2-F42 | M2-05 | `CDR` | `(CDR` of symbol 3, which is function 3 with bit 15 cleared`)` | live_symbol | syms → plist 26:9 = 0x10017 | ok |
+| M2-F43 | M2-18 | `EQ` | `(EQ` of two separate lists `(PLUS)`)` | live_cons | q = 0x20000 | ok |
+| M2-F44 | M2-08 | `CDR` | `(CDR NIL)` after patching record 0's plist to 0x1F0CF | nil | syms → plist 26:9 = 0x1F0CF | ok |
+| M2-F45 | M2-06 | `CAR` | `(CAR 0x18003)`, tag 01, reserved bit 15 set, row 3 - a live row | invalid | no read, no write | 4 |
+| M2-F46 | M2-06 | `CDR` | `(CDR` of the row at `hp+1`)` | dead_cons | no read, no write | 4 |
+| M2-F47 | M2-04 | `CAR` | `(CAR` of row 300, above the eight-bit boundary`)` | live_cons | heap → car 17:0 = 0x20015 | ok |
 
-42 fixtures. Each row is one command on one operand, because
+47 fixtures. Each row is one command on one operand, because
 `docs/TDD.md` asks for one fixture per change; the sequence rows (F18, F19, F38) carry a
 precondition, which is what a refusal contract needs, and F39 is a timing claim the
 harness asserts rather than a value.

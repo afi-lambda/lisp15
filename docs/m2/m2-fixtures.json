@@ -1,8 +1,8 @@
 {
   "milestone": "M2",
-  "version": "0.2",
+  "version": "0.3",
   "date": "2026-12-14",
-  "note": "Fixture ids minted per docs/TDD.md step 1. Every expectation is checked against docs/m2/m2-spec.json by tools/m2_fixtures.py; nothing here is typed beside the spec. Lists are built with M1's CONS so their rows are live, and each fixture gets a fresh heap. The test plan's A, B and C are not in the boot image and M2 has no interning (that is M3), so every fixture uses symbols the image actually carries: CAR, CDR, CONS.",
+  "note": "Fixture ids minted per docs/TDD.md step 1. Every expectation is checked against docs/m2/m2-spec.json by tools/m2_fixtures.py; nothing here is typed beside the spec. Lists are built with M1's CONS so their rows are live, and each fixture gets a fresh heap. The test plan's A, B and C are not in the boot image and M2 has no interning (that is M3), so every fixture uses symbols the image carries: NUMBERP, GREATERP and PLUS - indices 25, 23 and 20 - which exercise the index field and are not the commands under test.",
   "fixtures": [
     {
       "id": "M2-F01",
@@ -499,13 +499,14 @@
       "id": "M2-F19",
       "claim": "M2-12",
       "group": "m2",
-      "title": "A refusal writes nothing and moves neither pointer",
+      "title": "A refusal moves neither pointer when they are not at their reset values",
       "command": "CAR",
-      "class": "dead_cons",
+      "class": "fixnum",
       "operand": {
-        "kind": "dead_cons"
+        "kind": "fixnum",
+        "value": 7
       },
-      "operand_text": "`(CAR` of the row at `hp`)`, hp advanced by CONS and sp by PUSH",
+      "operand_text": "`(CAR 7)` after a CONS and a PUSH have moved hp and sp",
       "expect": {
         "verdict": "refuse",
         "region": null,
@@ -521,7 +522,7 @@
       "precondition": {
         "hp_advanced_by": 1,
         "sp": 1,
-        "note": "so 'unchanged' cannot coincide with the reset value"
+        "note": "so 'unchanged' cannot coincide with a reset value, and the refusal is not the dead-row case F14 already covers"
       }
     },
     {
@@ -577,10 +578,10 @@
       "class": "live_cons",
       "operand": {
         "kind": "made_row",
-        "car": "0x1F0CF",
+        "car": "0x18003",
         "cdr": "0x20000"
       },
-      "operand_text": "CAR of a live row whose car is 0x1F0CF",
+      "operand_text": "`(CAR` of a live row whose car is 0x18003`)`",
       "expect": {
         "verdict": "result",
         "region": "heap",
@@ -684,7 +685,7 @@
       },
       "operand_b": {
         "kind": "symbol",
-        "name": "CAR"
+        "name": "NUMBERP"
       },
       "operand_text": "`(EQ 'NUMBERP 'NUMBERP)`",
       "expect": {
@@ -711,7 +712,7 @@
       },
       "operand_b": {
         "kind": "symbol",
-        "name": "CDR"
+        "name": "GREATERP"
       },
       "operand_text": "`(EQ 'NUMBERP 'GREATERP)`",
       "expect": {
@@ -794,7 +795,7 @@
       },
       "operand_b": {
         "kind": "symbol",
-        "name": "CAR"
+        "name": "NUMBERP"
       },
       "operand_text": "`(EQ 42 'NUMBERP)`",
       "expect": {
@@ -996,7 +997,7 @@
       "group": "m2",
       "title": "CONS still works on the widened port: it writes the row and moves hp",
       "command": "CONS",
-      "class": "live_cons",
+      "class": "live_symbol",
       "operand": {
         "kind": "symbol",
         "name": "NUMBERP"
@@ -1168,6 +1169,152 @@
         "err": 0,
         "reads": [
           "syms"
+        ],
+        "writes": [],
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F43",
+      "claim": "M2-18",
+      "group": "m1",
+      "title": "EQ on two conses with equal contents but different pointers",
+      "command": "EQ",
+      "class": "live_cons",
+      "operand": {
+        "kind": "built_list",
+        "elements": [
+          "PLUS"
+        ],
+        "take": "head"
+      },
+      "operand_b": {
+        "kind": "built_list",
+        "elements": [
+          "PLUS"
+        ],
+        "take": "head"
+      },
+      "operand_text": "`(EQ` of two separate lists `(PLUS)`)`",
+      "expect": {
+        "verdict": "result",
+        "err": 0,
+        "reads": [],
+        "writes": [],
+        "q_word": "0x20000",
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F44",
+      "claim": "M2-08",
+      "group": "m2",
+      "title": "CDR of NIL reads record 0 and returns whatever its plist holds, not the boot constant",
+      "command": "CDR",
+      "class": "nil",
+      "operand": {
+        "kind": "made_record",
+        "index": 0,
+        "plist": "0x1F0CF"
+      },
+      "operand_text": "`(CDR NIL)` after patching record 0's plist to 0x1F0CF",
+      "expect": {
+        "verdict": "result",
+        "region": "syms",
+        "field": "plist",
+        "bits": [
+          26,
+          9
+        ],
+        "err": 0,
+        "reads": [
+          "syms"
+        ],
+        "writes": [],
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F45",
+      "claim": "M2-06",
+      "group": "m2",
+      "title": "A cons word with reserved bits set that names a live row is still refused",
+      "command": "CAR",
+      "class": "invalid",
+      "operand": {
+        "kind": "invalid",
+        "word": "0x18003"
+      },
+      "operand_text": "`(CAR 0x18003)`, tag 01, reserved bit 15 set, row 3 - a live row",
+      "expect": {
+        "verdict": "refuse",
+        "region": null,
+        "field": null,
+        "bits": null,
+        "err": 4,
+        "reads": [],
+        "writes": [],
+        "obj": "preserved",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F46",
+      "claim": "M2-06",
+      "group": "m2",
+      "title": "The dead boundary is a comparison, not an equality: one row past the top is dead",
+      "command": "CDR",
+      "class": "dead_cons",
+      "operand": {
+        "kind": "dead_cons",
+        "offset": 1
+      },
+      "operand_text": "`(CDR` of the row at `hp+1`)`",
+      "expect": {
+        "verdict": "refuse",
+        "region": null,
+        "field": null,
+        "bits": null,
+        "err": 4,
+        "reads": [],
+        "writes": [],
+        "obj": "preserved",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F47",
+      "claim": "M2-04",
+      "group": "m2",
+      "title": "CAR reads a row above 255, which an eight-bit address would misread as another row",
+      "command": "CAR",
+      "class": "live_cons",
+      "operand": {
+        "kind": "made_row_at",
+        "row": 300,
+        "car": "0x20015",
+        "cdr": "0x20000"
+      },
+      "operand_text": "`(CAR` of row 300, above the eight-bit boundary`)`",
+      "expect": {
+        "verdict": "result",
+        "region": "heap",
+        "field": "car",
+        "bits": [
+          17,
+          0
+        ],
+        "err": 0,
+        "reads": [
+          "heap"
         ],
         "writes": [],
         "obj": "unchanged",

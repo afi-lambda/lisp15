@@ -282,6 +282,15 @@ def check_derived(spec):
     return True
 
 
+def _fixtures():
+    """Fixture id -> the claim it cites, from the fixture table."""
+    import json
+    path = os.path.join(HERE, "..", "docs", "m2", "m2-fixtures.json")
+    with open(path) as f:
+        table = json.load(f)
+    return {f_["id"]: f_["claim"] for f_ in table["fixtures"]}
+
+
 def _m1_block_rams():
     with open(os.path.join(HERE, "..", "build", "m1_netlist.v")) as f:
         text = f.read()
@@ -333,10 +342,27 @@ def check_claims(spec):
     ids = [c["id"] for c in spec["claims"]]
     assert len(ids) == len(set(ids)), "claim ids must be unique"
     for c in spec["claims"]:
-        assert c["kind"] in ("derived", "commitment", "decision"), c["id"]
+        assert c["kind"] in ("derived", "simulated", "commitment", "decision"), c["id"]
         assert c["statement"].strip() and c["source"].strip(), c["id"]
         if c["kind"] == "commitment":
             assert c.get("checked_by"), f"{c['id']} needs checked_by"
+        if c["kind"] == "simulated":
+            # the whole point of this kind: a claim that says simulation checked it has to
+            # name fixtures, and the fixture table has to say the same thing back. A stub
+            # with a five-bit port cannot satisfy this, because the fixtures would fail.
+            assert c.get("verified_by"), f"{c['id']} claims simulation and names no fixture"
+            assert c.get("verified_how"), f"{c['id']} must say how it was checked"
+            table = _fixtures()
+            allowed = {c["id"], *c.get("rests_on", [])}
+            owned = 0
+            for fid in c["verified_by"]:
+                assert fid in table, (c["id"], fid)
+                # a fixture cites one claim of its own; a claim may also lean on the
+                # claims it rests on, which is how "the codes work" is shown by the lanes
+                assert table[fid] in allowed, (c["id"], fid, table[fid], sorted(allowed))
+                owned += table[fid] == c["id"]
+            assert owned or c.get("rests_on"), \
+                f"{c['id']} cites only other claims and names nothing it rests on"
         if c["kind"] == "decision":
             assert c.get("revisit_at"), f"{c['id']} needs revisit_at"
         assert c["id"] in prose, f"{c['id']} is missing from M2-SPEC.md"
@@ -348,6 +374,9 @@ def check_claims(spec):
     from lisp15 import m1 as _M
 
     assert spec["status"] in ("proposed", "implemented-in-simulation", "implemented")
+    # claims are one of three kinds, plus the one that says "checked in simulation"
+    kinds = {c["kind"] for c in spec["claims"]}
+    assert kinds <= {"derived", "simulated", "commitment", "decision"}, kinds
     _v2 = claim(spec, "M2-02")["value"]
     _img = _boot.build_boot()
     present = (hasattr(_M, "M2")

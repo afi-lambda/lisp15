@@ -34,9 +34,14 @@ def slug(model):
     return re.sub(r"[^a-z0-9.]+", "-", model.lstrip("~").lower()).strip("-")
 
 
-def post(model, text, k):
-    body = json.dumps({"model": model,
-                       "messages": [{"role": "user", "content": text}]}).encode()
+EFFORT = {"effort": "high"}
+
+
+def post(model, text, k, effort=None):
+    payload = {"model": model, "messages": [{"role": "user", "content": text}]}
+    if effort:
+        payload["reasoning"] = {"effort": effort}
+    body = json.dumps(payload).encode()
     req = urllib.request.Request(
         "https://openrouter.ai/api/v1/chat/completions", data=body,
         headers={"Authorization": "Bearer " + k, "Content-Type": "application/json"})
@@ -50,6 +55,8 @@ def main(argv):
     ap.add_argument("--context", nargs="+", default=[])
     ap.add_argument("--out", required=True, help="path prefix, e.g. docs/review/advice_x")
     ap.add_argument("--models", nargs="*", default=MODELS)
+    ap.add_argument("--effort", default=None,
+                    help="reasoning effort for models that take it: low, medium, high")
     args = ap.parse_args(argv)
 
     text = open(args.prompt).read()
@@ -59,7 +66,7 @@ def main(argv):
     for model in args.models:
         stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
         try:
-            data = post(model, text, k)
+            data = post(model, text, k, args.effort)
         except urllib.error.HTTPError as e:
             print(model, "HTTP", e.code, e.read().decode()[:300])
             continue

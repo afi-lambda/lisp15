@@ -26,10 +26,10 @@ def test_m2_fixtures_follow_from_the_spec():
     assert m2_fixtures.check(spec, table) is True
 
     ids = [f["id"] for f in table["fixtures"]]
-    assert len(ids) == 42
-    assert ids[0] == "M2-F01" and ids[-1] == "M2-F42"
+    assert len(ids) == 47
+    assert ids[0] == "M2-F01" and ids[-1] == "M2-F47"
     refused = [f for f in table["fixtures"] if f["expect"]["verdict"] == "refuse"]
-    assert len(refused) == 19
+    assert len(refused) == 21
     operand_refusals = [f for f in refused if "unused_code" not in f]
     opcode_refusals = [f for f in refused if "unused_code" in f]
     invalid = m2_spec.err_codes(spec)["invalid"]

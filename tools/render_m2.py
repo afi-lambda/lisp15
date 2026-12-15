@@ -17,6 +17,7 @@ Three things the review round decided and this file obeys:
     (nothing has been on a board) rather than claiming a measurement.
 """
 
+import json
 import math
 import os
 import sys
@@ -53,10 +54,18 @@ STATE_WORDS = {"$hp": "hp", "$interned": "interned count", "$symbol_slots": 512,
 
 
 def predicate(spec, cls):
-    """The classifier's own tests for a class, rendered as text."""
+    """The classifier's own tests for a class, rendered as the rule that decides it.
+
+    The rules are ordered and first match wins, so the raw condition of a later rule can
+    contain a test an earlier rule already claimed - drawing it would say the class
+    needs something it does not. The exclusion is stated instead of the redundant test.
+    """
     if cls == "invalid":
         return "whatever the encoding test rejects"
-    rule = [r for r in spec["classifier"]["rules"] if r["class"] == cls][0]["all"]
+    rules = spec["classifier"]["rules"]
+    index = [i for i, r in enumerate(rules) if r["class"] == cls][0]
+    rule = rules[index]["all"]
+    earlier = [r for r in rules[:index]]
     bits = []
     for t in rule:
         f, op, val = t["field"], t["op"], t["value"]
@@ -73,6 +82,29 @@ def predicate(spec, cls):
         elif op == "bits_nonzero":
             bits.append(f"bits {val[0]}:{val[1]} \u2260 0")
     return ", ".join(bits)
+
+
+def refusal_code(act, fallback):
+    """The code a refusal names, so a panel can show two different refusals as two."""
+    if isinstance(act, dict) and isinstance(act.get("refuse"), int):
+        return act["refuse"]
+    return fallback
+
+
+def tag_of(spec, cls):
+    """The tag bits a class's own rule names, or None if no single tag decides it.
+
+    `invalid` is the case that matters: the encoding test rejects words under every
+    tag, so filing it under one because its last rule happens to name one would say the
+    malformed words live in one quarter of the space.
+    """
+    if cls == "invalid":
+        return None
+    for rule in spec["classifier"]["rules"]:
+        if rule["class"] == cls:
+            tags = [t["value"] for t in rule["all"] if t["field"] == "tag"]
+            return tags[0] if len(tags) == 1 else None
+    return None
 
 
 def bar_width(count):
@@ -101,7 +133,8 @@ def cell(x, y, w, h, act, err_code):
         b.append(d.text(x + w - 88, y + h - 7, "the field it returns", 7, colour))
     else:
         b.append(d.rect(x, y, w, h, "#fff6f6", REFUSE_C, rx=4, sw=1.1, dash="3 3"))
-        b.append(d.text(x + 10, y + h / 2 + 4, f"no read \u2014 err = {err_code}",
+        b.append(d.text(x + 10, y + h / 2 + 4,
+                        f'no read \u2014 err = {refusal_code(act, err_code)}',
                         10.5, REFUSE_C, mono=True))
         cy = y + h / 2
         b.append(d.line(x + w - 62, cy, x + w - 14, cy, GHOST, 1.2, marker=False))
@@ -155,6 +188,12 @@ def main(argv):
     assert total == 1 << S.WORD_BITS
 
     err_code = S.err_codes(spec)["invalid"]
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "m2",
+                           "m2-fixtures.json")) as f:
+        n_fixtures = len(json.load(f)["fixtures"])
+    # the drawing order is the spec's class order, which is the order the classifier
+    # tries; the tag brackets are grouped from this, not from a typed table
+    ORDER = list(S.CLASSES)
     cdr_lanes = [c for c in S.CLASSES if "result" in S.action(spec, "cdr", c)]
     car_lanes = [c for c in S.CLASSES if "result" in S.action(spec, "car", c)]
 
@@ -187,9 +226,9 @@ def main(argv):
                                d.MUTED, mono=True))
         if cls == "nil":
             body.append(d.text(COL_NAME + indent + 8, y + 33,
-                               "instance of symbol 0, not a lane", 7, SYMS_C))
-            body.append(d.text(COL_NAME + indent + 8, y + 43,
-                               "record 0's plist = 0x10003", 7, SYMS_C, mono=True))
+                               "symbol 0, same cell as above", 7, SYMS_C))
+            body.append(d.text(COL_NAME + indent + 8, y + 42,
+                               "drawn apart: its action is stated", 6.5, d.MUTED))
 
         bw = bar_width(n)
         body.append(d.rect(COL_BAR, y + 15, 126, 16, "#f8fafc", "#e2e8f0", rx=2, sw=0.6))
@@ -203,18 +242,35 @@ def main(argv):
         body += cell(COL_CAR, y, 312, ROW_H, S.action(spec, "car", cls), err_code)
 
     row_pitch = ROW_H + ROW_GAP
+    # group the rows by the tag their own rule names; a class no single tag decides
+    # (invalid) breaks the group and gets the word "any" instead of an invented bit
+    groups, run, tag_here = [], [], None
+    for row in ORDER:
+        tag = tag_of(spec, row)
+        if tag is not None and tag == tag_here:
+            run.append(row)
+        else:
+            if run:
+                groups.append((tag_here, run))
+            run, tag_here = [row], tag
+    if run:
+        groups.append((tag_here, run))
     start = 0
-    for tag, span in TAG_GROUPS:
+    for tag, rows in groups:
         y = ROW_Y0 + start * row_pitch
-        height = span * row_pitch - ROW_GAP
+        height = len(rows) * row_pitch - ROW_GAP
         x = COL_TAG + 8
-        body.append(d.line(x, y, x, y + height, "#94a3b8", 1.2, marker=False))
-        body.append(d.line(x, y, x + 6, y, "#94a3b8", 1.2, marker=False))
-        body.append(d.line(x, y + height, x + 6, y + height, "#94a3b8", 1.2,
-                           marker=False))
-        body.append(d.text(x - 4, y + height / 2 + 4, tag, 10, INK, anchor="end",
-                           mono=True))
-        start += span
+        if tag is None:
+            body.append(d.text(x - 4, y + height / 2 + 4, "any", 9, "#b45309",
+                               anchor="end", mono=True))
+        else:
+            body.append(d.line(x, y, x, y + height, "#94a3b8", 1.2, marker=False))
+            body.append(d.line(x, y, x + 6, y, "#94a3b8", 1.2, marker=False))
+            body.append(d.line(x, y + height, x + 6, y + height, "#94a3b8", 1.2,
+                               marker=False))
+            body.append(d.text(x - 4, y + height / 2 + 4, tag, 10, INK, anchor="end",
+                               mono=True))
+        start += len(rows)
 
     ry = 610
     body += ruler(40, ry, 540,
@@ -254,8 +310,9 @@ def main(argv):
 
     body.append(d.text(660, ky + 28, "what the picture is not", 10, INK, weight="bold"))
     body.append(d.text(660, ky + 44,
-                       "Not a measurement of hardware: the lanes are run in simulation by "
-                       "the 42 fixtures, and no bitstream exists, so the", 8.5, d.MUTED))
+                       f"Not a measurement of hardware: the lanes are run in simulation by "
+                       f"the {n_fixtures} fixtures, and no bitstream exists, so the", 8.5,
+                       d.MUTED))
     body.append(d.text(660, ky + 58,
                        "panel says simulation rather than measurement. The counts are the "
                        "proved part \u2014 262144 words classified, with check and is_live", 8.5,
@@ -279,7 +336,10 @@ def main(argv):
                        "generated from docs/m2/m2-spec.json by tools/render_m2.py, which "
                        "runs the spec's validator first and refuses to draw if a claim "
                        "stops holding. The banner is the spec's own status: the lanes are "
-                       "simulated, not measured on the board.", 8, d.MUTED))
+                       "simulated, not measured on the board. Predicates are the conditions "
+                       "the spec states; the rules are tried in order and the first match "
+                       "decides, so a later rule may repeat a test an earlier one claimed.",
+                       8, d.MUTED))
 
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, "m2-dispatch.svg")

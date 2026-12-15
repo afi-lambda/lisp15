@@ -36,7 +36,10 @@ def test_m2_spec_derived_claims_match_the_machine():
     assert by_id["M2-01"]["kind"] == "derived"
     assert by_id["M2-01"]["value"]["commands"] == 16
     assert by_id["M2-01"]["value"]["cmd_width"] == 4
-    assert by_id["M2-02"]["kind"] == "commitment", "the codes are M2's choice"
+    # the codes were M2's choice and are now checked in simulation: the fixture table
+    # runs them, so the kind says so rather than pretending nothing checks them
+    assert by_id["M2-02"]["kind"] == "simulated", "the codes are checked in simulation"
+    assert by_id["M2-02"]["verified_by"]
     assert by_id["M2-02"]["value"]["car"] == 16
     assert by_id["M2-08"]["value"]["cdr_of_nil"] == 0x10003
     assert by_id["M2-09"]["value"]["done_edge"] == 3
@@ -53,7 +56,7 @@ def test_m2_spec_kinds_are_declared():
     ids = [c["id"] for c in spec["claims"]]
     assert len(ids) == len(set(ids)), "claim ids must be unique"
     for claim in spec["claims"]:
-        assert claim["kind"] in ("derived", "commitment", "decision"), claim["id"]
+        assert claim["kind"] in ("derived", "simulated", "commitment", "decision"), claim["id"]
         assert claim["statement"].strip() and claim["source"].strip(), claim["id"]
         if claim["kind"] == "commitment":
             assert claim.get("checked_by"), claim["id"]
@@ -138,7 +141,7 @@ def test_m2_panel_prints_the_classifier():
               if spec["status"].startswith("implemented")
               else "M2 \u2014 specified, not built")
     assert banner in text
-    assert "instance of symbol 0, not a lane" in text
+    assert "symbol 0, same cell as above" in text
     assert f"err = {m2_spec.err_codes(spec)['invalid']}" in text
 
 
@@ -151,4 +154,6 @@ def test_m2_panel_refuses_what_the_spec_refuses():
                       "CDR(NIL) = NIL", "flags 35:27", "reserved 35:27"):
         assert forbidden not in text, forbidden
     assert "unnamed 35:27" in text, "the unnamed field must be drawn, and unnamed"
-    assert "0x10003" in text, "CDR of NIL must show the plist pointer it actually returns"
+    # the panel no longer types the boot constant: the plist is a field of record 0, and
+    # the fixtures prove the machine reads it (M2-F44 patches it and gets the new value)
+    assert "plist 26:9" in text

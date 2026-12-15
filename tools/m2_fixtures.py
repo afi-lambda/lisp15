@@ -92,7 +92,8 @@ class Built:
         if kind == "invalid":
             return int(spec["word"], 16)
         if kind == "dead_cons":
-            return O.cons(self.hp)          # the row at the top, never allocated
+            # the row at the top, never allocated; an offset asks for one past it
+            return O.cons(self.hp + spec.get("offset", 0))
         if kind == "dead_symbol":
             return O.symbol(spec["index"])
         if kind == "built_list":
@@ -103,6 +104,14 @@ class Built:
                 return head
             return O.cons(self.hp - len(spec["elements"]))
         if kind == "made_row":
+            return self.cons(int(spec["car"], 16), int(spec["cdr"], 16))
+        if kind == "made_row_at":
+            # a row above the boot image, so the heap must be long enough to hold it and
+            # every row below it has to exist for the memory to be addressed at all
+            row = spec["row"]
+            while len(self.rows) + self.img.hp <= row:
+                self.rows[self.hp] = (O.NIL, O.NIL)
+                self.hp += 1
             return self.cons(int(spec["car"], 16), int(spec["cdr"], 16))
         if kind == "made_record":
             index = spec["index"]
@@ -160,22 +169,39 @@ def check(spec, table):
             continue
 
         if f.get("group") == "m1":
+            # M1's predicates are not in the action table, so their expectation is
+            # computed from the same helpers the machine's RTL uses and compared - the
+            # first version accepted either T or NIL, which would have passed with the
+            # command inverted.
             assert f["command"] in PREDICATES, f["id"]
-            for recipe in (f["operand"], f.get("operand_b")):
-                if recipe:
-                    built.O.check(built.operand(recipe, word))
+            a = built.operand(f["operand"])
+            b = built.operand(f["operand_b"], a) if f.get("operand_b") else None
+            for word_ in (a, b):
+                if word_ is not None:
+                    built.O.check(word_)
+            O = built.O
+            if f["command"] == "ATOM":
+                expected = O.t() if not O.is_cons(a) else O.nil()
+            elif f["command"] == "NULL":
+                expected = O.t() if a == O.NIL else O.nil()
+            elif f["command"] == "EQ":
+                assert b is not None, f["id"]
+                expected = O.t() if O.eq(a, b) else O.nil()
+            else:
+                raise AssertionError(f"{f['id']}: CHECK has no expectation model")
             assert want["verdict"] == "result" and want["err"] == 0, f["id"]
             assert want["reads"] == [], f["id"]
-            assert int(want["q_word"], 16) in (built.O.NIL, built.O.TRUE), f["id"]
+            assert int(want["q_word"], 16) == expected, (f["id"], want["q_word"], hex(expected))
             results[f["id"]] = None
             continue
 
         cls = classify_with_hp(spec, word, built.hp)
         # CONS is M1's own command, present here to prove it survives the widened port
         if f["command"] == "CONS":
-            # CONS takes values, not pairs: its operands only have to be live words
+            # CONS takes values, not pairs; the class column is its first operand's class
             assert cls in ("live_cons", "live_symbol", "nil", "fixnum", "character"), \
                 (f["id"], cls)
+            assert f["class"] == cls, (f["id"], f["class"], cls)
             assert want["writes"] == ["heap"] and want["hp"] == "advances", f["id"]
             assert want["err"] == 0 and want["reads"] == [], f["id"]
             results[f["id"]] = None
@@ -206,6 +232,22 @@ def check(spec, table):
             continue
         assert q not in seen, f"{fid} and {seen[q]} expect the same word 0x{q:05X}"
         seen[q] = fid
+
+    # prose and data must name the same symbols, which is how F25's stale text was
+    # found: the table said NUMBERP twice while the recipe said NUMBERP and CAR
+    import re as _re
+    for f in table["fixtures"]:
+        txt = f["operand_text"]
+        named = set(_re.findall(r"'([A-Z]+)", txt))
+        if not named:
+            continue
+        words = []
+        for recipe in (f["operand"], f.get("operand_b")):
+            if recipe and recipe.get("kind") == "symbol" and "name" in recipe:
+                words.append(recipe["name"])
+            if recipe and recipe.get("kind") == "built_list":
+                words.extend(recipe["elements"])
+        assert named <= set(words), (f["id"], sorted(named), sorted(words))
 
     # every refusal row leans on the primed-state convention, so it has to exist
     conv = table.get("refusal_convention")

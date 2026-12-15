@@ -3,7 +3,7 @@
 `CONTRACT.md` states what these figures must show, which check backs each
 obligation, and what is deliberately left to the code.
 
-Seven figures, drawn as a sequence rather than as an inventory. Two of them each
+Eight figures, drawn as a sequence rather than as an inventory. Two of them each
 own one coordinate system; the other two are the table and the timing strip that
 go with them. Everything that used to be a picture of a table — the command
 table, the boot image contents, the port list — is generated text, produced by
@@ -72,7 +72,7 @@ word with bit 15 set, and the FSM's own state names in the trace.
 
 `tools/check_figure_contract.py` checks the part no generator can: every command
 has a row in the text table, every row names a real command, every error code has
-a name, every command has a fixture or a recorded reason, and all seven figures
+a name, every command has a fixture or a recorded reason, and all eight figures
 exist and parse.
 
 Regenerate with:

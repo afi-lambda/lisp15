@@ -1,21 +1,30 @@
 # M2 — elementary operations
 
-Version 0.2, 2026-12-14. Machine-readable twin: `m2-spec.json`. Validator:
-`tools/m2_spec.py --check`. Status: **proposed** — nothing in M2 is built.
+Version 0.3, 2026-12-15. Machine-readable twin: `m2-spec.json`. Validator:
+`tools/m2_spec.py --check`. Status: **implemented in simulation** — the two commands
+exist as `lisp15.m1.M2`, 47 fixtures run against them in `tests/test_m2.py`, and
+nothing has been on a board.
 
 M1 delivered objects, the boot image and sixteen commands. M2 delivers the two
 operations the language calls elementary that M1 lacks: CAR and CDR. It is a small
 milestone and this file is small for the same reason. Its job is not to describe a
 system; it is to fix the rules a drawing of M2 would otherwise invent, and to keep
-three kinds of statement apart.
+four kinds of statement apart.
 
-## The three kinds of claim
+## The four kinds of claim
 
 | kind | meaning | enforced by |
 |---|---|---|
 | `derived` | a fact about M1 | `tools/m2_spec.py` proves it against `objects.py`, `boot.py`, `m1.py` |
-| `commitment` | an M2 requirement no machine can prove until M2 RTL exists | carries `checked_by`; the renderer must not mark it observed |
+| `simulated` | M2 behaviour checked against the machine in simulation | carries `verified_by`, a list of fixture ids, and `verified_how`; the validator requires each id to exist and to cite this claim or one it `rests_on` |
+| `commitment` | an M2 requirement nothing checks yet | carries `checked_by`; the renderer must not mark it observed |
 | `decision` | a choice whose alternative is real | carries `revisit_at` |
+
+`simulated` exists because the merge review of 2026-12-15 made the point that kind and
+verification are different questions: a requirement does not become a fact about M1 by
+passing a simulation, and calling it `derived` would be a lie in the other direction.
+Six claims are simulated — M2-02, M2-04, M2-09, M2-10, M2-11, M2-12, M2-13 — and what
+is left as `commitment` is what no simulator can answer.
 
 Version 0.1 had two kinds and used `derived` for things that were really M2 design:
 the fact is M2-01 in this version, and the commitment that chooses the codes is
@@ -33,8 +42,8 @@ what they do rather than leaving them undefined.
 M2-10 is the per-command region rule, stated distributively because version 0.1 got
 it wrong: CAR reads `heap` only, CDR reads `heap` or `syms`, never both, and neither
 reads anything on a refusal. M2-11 is the consequence: no new region is needed,
-because both already exist. Whether the mapped block count is unchanged is a
-separate question that only the M2 netlist answers, so `measured_delta` stays null.
+because both already exist — and it is now measured rather than inferred, because the
+M2 netlist carries the same 14 DP16KD that M1 does.
 
 ## 2. Layouts
 

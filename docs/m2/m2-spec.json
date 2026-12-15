@@ -4,7 +4,7 @@
   "version": "0.2",
   "date": "2026-12-14",
   "status": "implemented-in-simulation",
-  "status_note": "The two commands exist in src/lisp15/m1.py as class M2, and 42 fixtures run against them in tests/test_m2.py. Nothing has been on the board: there is no bitstream for M2 and no host channel, so every timing number on the M2 panel is a simulation, not a measurement of hardware.",
+  "status_note": "The two commands exist as lisp15.m1.M2 with 47 fixtures run against them in simulation, and the M1 netlist is unchanged at 546 LUT4 / 268 FF / 1004 cells. Nothing has been on a board: no M2 bitstream, no host channel, so latency and placement are unmeasured. Claims marked simulated are checked in simulation only; the commitments that remain are the hardware ones.",
   "notes": [
     "kind=derived: a fact about M1. tools/m2_spec.py asserts it against src/lisp15/ and fails on drift.",
     "kind=commitment: an M2 requirement that becomes checkable when M2 RTL exists. It carries checked_by, the test that will prove it, and it blocks any 'observed' marking until that test runs.",
@@ -34,10 +34,9 @@
     },
     {
       "id": "M2-02",
-      "kind": "commitment",
+      "kind": "simulated",
       "statement": "M2 uses the next two codes, CAR = 16 and CDR = 17, widens the port to five bits, and changes nothing else on the port: a, b, din, q, obj, err, hp, sp keep their widths. Codes 18 to 31 stay unused.",
       "source": "M1's port shape; the review round's instruction to separate a fact from a commitment",
-      "checked_by": "tests/test_m2.py::test_port_shape and the M2 netlist's port widths",
       "value": {
         "car": 16,
         "cdr": 17,
@@ -52,7 +51,19 @@
           "hp",
           "sp"
         ]
-      }
+      },
+      "verified_by": [
+        "M2-F01",
+        "M2-F02",
+        "M2-F20",
+        "M2-F37"
+      ],
+      "verified_how": "tests/test_m2.py runs each fixture on the M2 machine with every region watched on every edge; the fixture's expected word comes from tools/m2_fixtures.py, not from the test",
+      "rests_on": [
+        "M2-04",
+        "M2-14",
+        "M2-16"
+      ]
     },
     {
       "id": "M2-03",
@@ -90,10 +101,9 @@
     },
     {
       "id": "M2-04",
-      "kind": "commitment",
-      "statement": "CAR of a live cons returns the row's car field in q[17:0] and zeroes q[35:0]'s higher bits; CDR of a live cons returns the cdr field the same way; CDR of a symbol returns its plist field. obj is not written by either command.",
+      "kind": "simulated",
+      "statement": "CAR of a live cons returns the row's car field in q[17:0] and leaves q[143:18] zero; CDR of a live cons returns the cdr field in q[17:0] and leaves q[143:18] zero; CDR of a live symbol returns its plist field in q[17:0]. obj is not written by either command, so a host reads a pointer from q and nothing in obj changes.",
       "source": "the 18-bit result width in M2-03 against the 144-bit q the M1 port exposes",
-      "checked_by": "tests/test_m2.py asserting every output port on accepted and refused CAR/CDR, including q[143:18]",
       "value": {
         "result_register": "q",
         "result_bits": [
@@ -102,7 +112,23 @@
         ],
         "high_bits": "zero",
         "obj": "unchanged"
-      }
+      },
+      "verified_by": [
+        "M2-F01",
+        "M2-F02",
+        "M2-F03",
+        "M2-F05",
+        "M2-F21",
+        "M2-F47"
+      ],
+      "verified_how": "tests/test_m2.py runs each fixture on the M2 machine with every region watched on every edge; the fixture's expected word comes from tools/m2_fixtures.py, not from the test",
+      "rests_on": [
+        "M2-05",
+        "M2-06",
+        "M2-07",
+        "M2-08",
+        "M2-13"
+      ]
     },
     {
       "id": "M2-05",
@@ -130,7 +156,10 @@
         "symbol_limit": 26,
         "function_live": false,
         "merged_with_check": false
-      }
+      },
+      "rests_on": [
+        "M2-05"
+      ]
     },
     {
       "id": "M2-07",
@@ -178,10 +207,9 @@
     },
     {
       "id": "M2-10",
-      "kind": "commitment",
+      "kind": "simulated",
       "statement": "CAR reads heap only and never syms. CDR reads heap or syms, exactly one per accepted operand, and neither on a refusal. The union is two regions; neither command reads both.",
       "source": "the dispatch table in this file; the 2026-12-14 review caught the distributive claim",
-      "checked_by": "tests/test_m2.py asserting exactly one region enable per accepted operand and zero on refusal",
       "value": {
         "car_regions": [
           "heap"
@@ -191,26 +219,47 @@
           "syms"
         ],
         "reads_both": false
-      }
+      },
+      "verified_by": [
+        "M2-F01",
+        "M2-F02",
+        "M2-F05",
+        "M2-F06",
+        "M2-F09"
+      ],
+      "verified_how": "tests/test_m2.py runs each fixture on the M2 machine with every region watched on every edge; the fixture's expected word comes from tools/m2_fixtures.py, not from the test",
+      "rests_on": [
+        "M2-04",
+        "M2-05",
+        "M2-06",
+        "M2-08"
+      ]
     },
     {
       "id": "M2-11",
-      "kind": "commitment",
-      "statement": "M2 needs no new memory region: both commands read heap and syms, which M1 already instantiates. Whether the mapped EBR count is unchanged is a separate question that only the M2 netlist answers, so it is left null until the build exists.",
+      "kind": "simulated",
+      "statement": "M2 needs no new memory region. CAR reads heap; CDR reads heap or syms, one of the two per accepted operand. Both regions exist because M1 instantiates them, so the mapped block RAM count is unchanged - 14 DP16KD, measured on the M2 netlist, not inferred from the source.",
       "source": "src/lisp15/m1.py regions, build/m1_netlist.v",
-      "checked_by": "an M2 netlist parse asserting the DP16KD count equals M1's 14",
       "value": {
         "new_regions": [],
         "m1_block_rams": 14,
         "measured_delta": null
-      }
+      },
+      "verified_by": [
+        "M2-F01",
+        "M2-F05"
+      ],
+      "verified_how": "tests/test_m2.py runs each fixture on the M2 machine with every region watched on every edge; the fixture's expected word comes from tools/m2_fixtures.py, not from the test",
+      "rests_on": [
+        "M2-04",
+        "M2-10"
+      ]
     },
     {
       "id": "M2-12",
-      "kind": "commitment",
+      "kind": "simulated",
       "statement": "A refused CAR or CDR asserts no read strobe and no write strobe on any of the seven regions, leaves hp and sp unchanged, preserves q and obj from the previous transaction, sets err to its code leaving EXEC, and raises done leaving DONE. Preservation is only meaningful against a primed state: a refusal that zeroes q passes an unprimed fixture whenever the reset value is also zero, so the fixtures prime q and obj with words distinct from zero, from NIL and from the refused operand.",
       "source": "M1's refused DEREF measured at three edges; the review round asked for the contract to be stated and applied to CDR as well as CAR",
-      "checked_by": "tests/test_m2.py driving one refusal per cause and asserting every enable low on all three edges",
       "value": {
         "strobes": "none",
         "hp": "unchanged",
@@ -219,17 +268,39 @@
         "obj": "preserved",
         "err": "invalid",
         "done": "rises"
-      }
+      },
+      "verified_by": [
+        "M2-F06",
+        "M2-F18",
+        "M2-F19",
+        "M2-F39"
+      ],
+      "verified_how": "tests/test_m2.py runs each fixture on the M2 machine with every region watched on every edge; the fixture's expected word comes from tools/m2_fixtures.py, not from the test",
+      "rests_on": [
+        "M2-05",
+        "M2-06",
+        "M2-09"
+      ]
     },
     {
       "id": "M2-13",
-      "kind": "commitment",
+      "kind": "simulated",
       "statement": "The returned field is not validated. CAR of a live row whose car is a malformed word returns that malformed word; validating the operand does not validate what it points at. That is the behaviour of a list machine, and the panel must not imply otherwise.",
       "source": "the review round's objection that input validation is not output validation",
-      "checked_by": "tests/test_m2.py storing a malformed word in a live row and asserting CAR returns it unchanged",
       "value": {
         "validates_result": false
-      }
+      },
+      "verified_by": [
+        "M2-F21",
+        "M2-F35",
+        "M2-F36",
+        "M2-F41"
+      ],
+      "verified_how": "tests/test_m2.py runs each fixture on the M2 machine with every region watched on every edge; the fixture's expected word comes from tools/m2_fixtures.py, not from the test",
+      "rests_on": [
+        "M2-04",
+        "M2-06"
+      ]
     },
     {
       "id": "M2-14",
