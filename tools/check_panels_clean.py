@@ -138,8 +138,8 @@ def main():
 
 def panel_owner(name):
     """Which generator writes a given panel, for a useful failure message."""
-    return {"m1-commands.svg": "render_atlas", "m1-command.svg": "render_command"}.get(
-        name, "render_" + name[3:-4])
+    return {"m1-commands.svg": "render_atlas", "m1-command.svg": "render_command",
+            "m2-dispatch.svg": "render_m2"}.get(name, "render_" + name[3:-4])
 
 
 if __name__ == "__main__":
