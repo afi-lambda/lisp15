@@ -26,12 +26,15 @@ HP = 207                                  # the heap top after the boot image
 INTERESTING = 0x100CF                      # the one word whose answers differ
 
 
-def dereferenceable(word):
-    """Whether DEREF would accept this word, which is not the same as being live.
+def kind_follows(word):
+    """Whether the word's kind gives DEREF anything to read. Half of the answer, not all.
 
     is_live answers "is this pointer dead"; the command also has to be handed
     something it can follow. An immediate is live - it is a value, not a stale
-    pointer - and DEREF refuses it, because a fixnum has nothing to read.
+    pointer - and DEREF refuses it, because a fixnum has nothing to read. This
+    function is that tag test alone: the caller still adds ``CHECK`` passing and the
+    pointer being live at the heap top. Naming it ``dereferenceable`` claimed the whole
+    verdict, which it never computed.
     """
     O = F.O
     kind = (word >> O.TAG_SHIFT) & 0b11
@@ -44,11 +47,11 @@ def dereferenceable(word):
 
 def row_of(word, what, ok, live):
     """The verdicts at both heap tops, plus the sentence the three imply."""
-    try:
-        next_live = F.O.is_live(word, HP + 1) if ok else False
-    except F.O.InvalidObject:
-        next_live = False
-    follows = ok and dereferenceable(word)
+    # is_live is undefined for a word CHECK refuses - it raises - so the drawing shows
+    # the verdict the table can quote: false. The mask is a drawing convention, and
+    # claims() below checks the predicate itself rather than this value.
+    next_live = F.O.is_live(word, HP + 1) if ok else False
+    follows = ok and kind_follows(word)
     if not ok:
         shows = "not an encoding: refused on the bits alone"
     elif follows and live:
@@ -62,6 +65,28 @@ def row_of(word, what, ok, live):
     else:
         shows = "well formed, nothing to follow"
     return word, what, ok, live, next_live, shows, follows
+
+
+def claims(rows, live=F.O.is_live):
+    """The table's claims, checked against the predicate instead of against itself.
+
+    The first version asserted ``live <= ok`` after computing both values as false
+    whenever CHECK failed, which cannot fail: it checked the mask. This asks the
+    predicate directly. Every well formed word has to be answered at both heap tops
+    with the value the row states, and every malformed word has to be refused by
+    raising - if it answers one of those, the table is wrong and this stops.
+    """
+    for word, what, ok, live_v, next_live, _, _f in rows:
+        if ok:
+            assert live(word, HP) == live_v, f"{what}: live at hp {HP}"
+            assert live(word, HP + 1) == next_live, f"{what}: live at hp {HP + 1}"
+            continue
+        try:
+            answered = live(word, HP)
+        except F.O.InvalidObject:
+            continue
+        raise AssertionError(f"{what}: liveness answered {answered} for a word CHECK "
+                             "refuses, so the row's 0 is a mask and not a verdict")
 
 
 def dot(b, x, y, ok):
@@ -81,8 +106,7 @@ def main():
     assert boundary[0][2] and not boundary[0][3] and boundary[0][4], boundary[0]
     assert any(r[2] and not r[3] and not r[4] and "FUNCTION" in r[1] for r in rows), \
         "a function must be shown well formed and never dereferenceable"
-    for word, what, ok, live, next_live, _, _f in rows:
-        assert live <= ok and next_live <= ok, f"{what}: live implies well formed"
+    claims(rows)
 
     row_h, top = 32, 150
     W = 1220

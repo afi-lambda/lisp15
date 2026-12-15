@@ -567,3 +567,33 @@ inventory check, with the behavioural comparison in FIG-16. `CONTRACT.md` O10 no
 distinguishes "no result, no pointer moved" from "no strobe": an empty POP raises
 `STACK_EMPTY`, keeps `q` and `sp`, and still asserts `stack.r_en` at address 511, which
 the probe run confirms.
+
+### 2026-12-15 — the two known items, and the checks that passed for the wrong reason
+
+`test_the_legality_checks_fail_when_liveness_is_wrong` (FIG-17) was written to make the
+appendix's masking testable, and was red first:
+
+    >       rl.claims(rows)
+    E       AttributeError: module 'render_legality' has no attribute 'claims'
+
+Reason: there was nothing to call. The only check was `assert live <= ok`, computed after
+both values had been forced false when CHECK failed - it compared the mask with itself,
+which is why the review called it vacuous. The renderer now builds the rows and hands them
+to `claims(rows, live=F.O.is_live)`, which asks the predicate directly: a well formed word
+must be answered at both heap tops with the value printed, and a malformed one must be
+refused by raising. The test drives that function with two broken predicates - one that
+answers every malformed word, one that ignores the heap top - and requires both to fail.
+`dereferenceable()` in the same file was renamed `kind_follows()`, because it is the tag
+test and not the verdict it claimed to be.
+
+Three other checks in this file were the same shape of mistake, and are fixed here rather
+than listed: FIG-06 searched the legality SVG for `0x20020` followed by `FUNCTION` in one
+string when the word and its decoding are separate text elements, so it could not fail;
+FIG-L01 asserted only that a CHECK dot existed, not that its colour was the predicate's
+answer; and FIG-12 claimed that "no cell shows a region the sweep did not observe", which
+it never checked. Rows are now parsed word-by-word, the CHECK dot is compared with
+`objects.check`, and FIG-12 claims only the names counting.
+
+`README.md` said 52 tests; the head has 58, and the paragraph that explained the block
+counts invented a reason for the name store and called the microcode LUTRAM, none of
+which a primitive count establishes. Both are rewritten as results.

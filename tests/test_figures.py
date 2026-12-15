@@ -307,6 +307,29 @@ def test_wordplane_prints_derived_numbers():
     assert text.count("<rect") > 400
 
 
+def legality_rows():
+    """The legality table's rows, each word paired with its own decoding and dots."""
+    root = ET.fromstring(svg("m1-legality.svg"))
+    words, decodes = {}, {}
+    for el in root.iter():
+        if not el.tag.endswith("text") or not el.text:
+            continue
+        y = round(float(el.get("y")))
+        if el.text.startswith("0x") and el.get("x") == "40":
+            words[int(el.text, 16)] = y
+        elif el.get("x") == "150":
+            decodes[y] = el.text.strip()
+    rows = {}
+    for word, y in words.items():
+        rows[word] = {"y": y, "decodes": decodes[y]}
+    for circle in root.iter("{http://www.w3.org/2000/svg}circle"):
+        cx, cy = round(float(circle.get("cx"))), round(float(circle.get("cy")))
+        for word, row in rows.items():
+            if abs(cy - (row["y"] - 4)) <= 6:
+                row[cx] = circle.get("fill")
+    return rows
+
+
 def test_labels_that_used_to_drift():
     """FIG-06 - the labels the review caught are the source's
     Claims: car is low in a cons row, the symbol index is low in a record, a function word has bit 15, and the trace uses IDLE, EXEC, DONE
@@ -321,19 +344,20 @@ def test_labels_that_used_to_drift():
     syms = {label: (msb, lsb) for label, msb, lsb, _ in fields["syms"]}
     assert syms["idx"][0] < syms["plist"][0] < syms["spare"][0]
 
-    # a function word needs bit 15; 0x20020 is a symbol and must not be drawn
-    # as a function anywhere
-    legality = svg("m1-legality.svg")
-    assert "0x28020" in legality
-    assert not re.search(r"0x20020[^<]*FUNCTION", legality)
+    # a function word needs bit 15. The decode is a separate text element from the
+    # word, so the check below pairs each row's word with that row's decoding instead
+    # of searching the file for the two strings near each other.
+    rows = legality_rows()
+    assert rows[0x28020]["decodes"].startswith("FUNCTION 32"), rows[0x28020]
+    for word, row in rows.items():
+        if word in (0x20008, 0x201FF, 0x10000, 0x1F0CF):
+            assert "FUNCTION" not in row["decodes"], (hex(word), row["decodes"])
 
 
 def test_legality_dots_follow_the_verdicts():
-    """FIG-L01 - each row's DEREF dots are the verdict for the word printed in that row
-    Claims: row 207 is 0 in DEREF at hp=207 and 1 at hp=208, symbol 511 is 0 at both tops, and a fixnum or a character is 0 at both although it is live; each row is matched to its own printed word rather than to a position
+    """FIG-L01 - each row's dots are the verdict for the word printed in that row
+    Claims: row 207 is 0 in DEREF at hp=207 and 1 at hp=208, symbol 511 is 0 at both tops, a fixnum or a character is 0 at both although it is live, and the CHECK dot is green exactly when objects.check accepts the word; each row is matched to its own printed word rather than to a position
     """
-    import xml.etree.ElementTree as ET
-
     # the expected verdicts, stated here rather than derived from the renderer
     want = {
         0x10000: (1, 1),        # cons row 0, live
@@ -347,29 +371,46 @@ def test_legality_dots_follow_the_verdicts():
     }
     GREEN = "#15803d"
 
-    root = ET.fromstring(svg("m1-legality.svg"))
-    rows = {}                     # word -> {x: colour}, keyed by the printed label
-    for el in root.iter():
-        if not el.tag.endswith("text") or not el.text:
-            continue
-        if el.text.startswith("0x") and el.get("x") == "40":
-            rows[int(el.text, 16)] = {"y": round(float(el.get("y")))}
-    for circle in root.iter("{http://www.w3.org/2000/svg}circle"):
-        cx, cy = round(float(circle.get("cx"))), round(float(circle.get("cy")))
-        for word, row in rows.items():
-            # the dot sits a few pixels above the baseline of its row's label
-            if abs(cy - (row["y"] - 4)) <= 6:
-                row[cx] = circle.get("fill")
+    rows = legality_rows()        # word -> {y, decodes, dot colour by x}
 
     assert 0x100CF in rows and 0x201FF in rows, "the two reviewed words must be drawn"
     for word, (at207, at208) in want.items():
         row = rows[word]
+        assert row["decodes"], (hex(word), "no decoding on this row")
         assert (row[600] == GREEN) == bool(at207), (hex(word), "DEREF at hp 207", row[600])
         assert (row[730] == GREEN) == bool(at208), (hex(word), "DEREF at hp 208", row[730])
-        assert row[490] is not None, (hex(word), "no CHECK dot")
+        # the CHECK dot is the predicate's answer, not a filled circle that means nothing
+        try:
+            O.check(word)
+            checked = True
+        except O.InvalidObject:
+            checked = False
+        assert (row[490] == GREEN) == checked, (hex(word), "CHECK dot", row[490])
 
     # and the labels really are distinct, so a swapped pair cannot pass
     assert len({row["y"] for row in rows.values()}) == len(rows)
+
+
+def test_the_legality_checks_fail_when_liveness_is_wrong():
+    """FIG-17 - the appendix's assertions are not decorative
+    Claims: the legality rows pass against the module's own liveness predicate, and fail when that predicate answers a malformed word or ignores the heap top - the two failure modes the old masked assertion could not see
+    """
+    import render_legality as rl
+
+    rows = [rl.row_of(w, what, ok, live) for w, what, ok, live in F.witnesses()]
+    rl.claims(rows)                                   # the module's predicate agrees
+
+    def answers_malformed(word, hp):
+        return True                                   # malformed words reported live
+
+    with pytest.raises(AssertionError):
+        rl.claims(rows, live=answers_malformed)
+
+    def ignores_the_heap_top(word, hp):
+        return O.is_live(word, 1 << 20)               # 0x100CF reads live at hp 207
+
+    with pytest.raises(AssertionError):
+        rl.claims(rows, live=ignores_the_heap_top)
 
 
 def test_boot_image_claims():
@@ -491,8 +532,8 @@ def test_command_sweep_claims():
 
 
 def test_atlas_prints_the_sweep():
-    """FIG-12 - every cell is on the page, and the counts are the measured ones
-    Claims: all sixteen names appear, the derived band counts appear, no cell claims a region the sweep did not observe, and the two M2 commands are absent because this is the M1 figure
+    """FIG-12 - every name is on the page, and the counts are the measured ones
+    Claims: all sixteen names appear, the derived read and write band counts appear, the four error names appear, and no M2 command name appears because this is the M1 figure
     """
     text = svg("m1-commands.svg")
     sweep = F.command_sweep()
@@ -559,4 +600,4 @@ def test_trace_markers_sit_on_the_sampled_events():
     assert abs(x - (rt.X0 + strobe_i * step + step / 2)) < 1.0, (x, strobe_i)
     _, y = only("done rises; obj and hp capture")
     _, y_refused = only("done rises; nothing captured")
-    assert 130 < y < 430 < y_refused, (y, y_refused)
+    assert 130 < y < 470 < y_refused, (y, y_refused)

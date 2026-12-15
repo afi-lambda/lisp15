@@ -221,10 +221,14 @@ def plane_claims():
 
 
 def witnesses():
-    """The words the plane points at: (word, what it is, CHECK, DEREF at hp 207).
+    """The words the plane points at: (word, what it is, CHECK, live at hp 207).
 
-    The expected verdicts are written down here, so the drawing and the encoding
-    are checked against a third statement rather than against each other.
+    The fourth column is liveness - is_live at the boot heap top - not the DEREF
+    verdict, which additionally needs a pointer with something to read. The expected
+    verdicts are written down here, so the drawing and the encoding are checked against
+    a third statement rather than against each other. A word CHECK refuses has no
+    liveness at all: is_live raises, and the column records false because a table can
+    only quote the verdicts it has.
     """
     table = [
         (0x00000, "FIXNUM 0", True, True),
@@ -252,7 +256,11 @@ def witnesses():
             got_ok = True
         except O.InvalidObject:
             got_ok = False
-        got_live = O.is_live(word, 207) if got_ok else False
+        try:
+            got_live = O.is_live(word, 207)
+        except O.InvalidObject:
+            assert not got_ok, (hex(word), what, "CHECK accepted a word liveness refuses")
+            got_live = False
         assert (got_ok, got_live) == (ok, live), (hex(word), what, got_ok, got_live)
         out.append((word, what, got_ok, got_live))
     assert 0x100CF in [w for w, _, _, _ in out]
@@ -315,6 +323,11 @@ def boot_rows():
     cells, in table order, because the image is laid down by one bump pointer.
     The only links that are not "next row" are the 26 car pointers from a
     symbol's PLIST cell back to its name list.
+
+    Checked here: the blocks tile the image, every cdr that is itself a cons points at
+    the next row, every block's last row holds NIL, and every PLIST chain walked from
+    its symbol's record ends in NIL. Adjacency and termination are different claims and
+    the figure makes both.
     """
     img = boot.build_boot()
     owners, start = [], 0
@@ -346,6 +359,23 @@ def boot_rows():
             owner = next(o for o in owners if o["index"] == r["owner"])
             assert target == owner["start"], (r, owner)          # back to its name list
             arcs.append({"src": r["row"], "dst": target})
+
+    # every list ends in NIL: the last row of each owned block, and - walked from each
+    # symbol's own record - every PLIST chain. Adjacency alone says "the next cdr is the
+    # next row"; it does not say a list stops.
+    for o in owners:
+        last = rows[o["start"] + o["length"] - 1]
+        assert last["cdr_kind"] == "nil", (o["name"], last["row"], hex(last["cdr"]))
+    for i, name in enumerate(img.symbols):
+        at, steps = O.payload(img.records[i] >> 9), 0
+        while True:
+            cdr = rows[at]["cdr"]
+            if obj_kind(cdr) != "cons":
+                assert cdr == O.NIL, (name, hex(cdr), "a list that does not end in NIL")
+                break
+            at = O.payload(cdr)
+            steps += 1
+            assert steps < 64, (name, "PLIST chain did not terminate")
 
     # 119 name characters, 45 indicator or value symbols, 26 name-list pointers,
     # 16 opcode integers and the one empty row that PNAME's record points at
