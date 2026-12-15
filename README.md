@@ -53,9 +53,9 @@ proves the M1 netlist still matches `origin/main` line for line once Amaranth's 
 annotations are stripped. M2 adds CAR and CDR on a five-bit port: 567 LUT4, 269 FF,
 the same 14 EB, 990 cells — 21 LUTs and one register over M1 for two decode cases and
 one field select per command. Heap 8 and stack 3 match the M0-R2 table; the name store
-maps to 2 rather than 4 because yosys strips the columns no command ever writes, and
-the microcode and buffers use no DP16KD, which is a count and not a claim about how they
-are built. That projection is what the M10 readback gate exists to check.
+maps 2 and the microcode and buffers use no DP16KD. Those are counts from the mapped
+netlist, and the figures give no reason for them, because a count is not evidence about how
+a region is built. That projection is what the M10 readback gate exists to check.
 
 Figures
 

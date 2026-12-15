@@ -78,10 +78,13 @@ def tests_of(spec, rule):
 
 
 def rule_number(spec, cls):
-    """Which rule decides a class, counting from one, or None if several do."""
+    """The rule or rules that decide a class, as printed on the panel."""
     rules = spec["classifier"]["rules"]
     hits = [i + 1 for i, r in enumerate(rules) if r["class"] == cls]
-    return hits[0] if len(hits) == 1 else None
+    if not hits:
+        return None
+    return f"rule {hits[0]}" if len(hits) == 1 else \
+        "rules " + ", ".join(str(h) for h in hits)
 
 
 def predicate(spec, cls):
@@ -282,7 +285,7 @@ def main(argv):
         body.append(d.text(COL_NAME + indent + 8, y + 18, cls, 10.5, INK, mono=True))
         if cls != "nil":
             rank = rule_number(spec, cls)
-            label = f"rule {rank}: " if rank else "rules: "
+            label = f"{rank}: " if rank else ""
             body.append(d.text(COL_NAME + indent + 8, y + 33, label + predicate(spec, cls),
                                7.5, d.MUTED, mono=True))
         if cls == "nil":

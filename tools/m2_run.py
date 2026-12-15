@@ -96,7 +96,8 @@ class Machine:
 
 
 def snapshot(ctx, dut):
-    snap = {"done": ctx.get(dut.done), "err": ctx.get(dut.err), "q": ctx.get(dut.q),
+    snap = {"start": ctx.get(dut.start),
+            "done": ctx.get(dut.done), "err": ctx.get(dut.err), "q": ctx.get(dut.q),
             "obj": ctx.get(dut.obj), "hp": ctx.get(dut.hp), "sp": ctx.get(dut.sp)}
     for name in REGIONS:
         region = getattr(dut, name)
@@ -109,10 +110,29 @@ def strobes(snap, kinds=("r_en", "w_en")):
     return {(name, kind) for name in REGIONS for kind in kinds if snap[name][kind]}
 
 
+def check_addressed_read(txn, region, addr, want_q, tag):
+    """A read of a named row: the strobe, the address, then the value."""
+    edges = txn["edges"]
+    assert strobes(edges[0]) == {(region, "r_en")}, (tag, strobes(edges[0]))
+    assert edges[0][region]["r_addr"] == addr, (tag, edges[0][region]["r_addr"], addr)
+    assert [e["done"] for e in edges] == [0, 0, 1], (tag, [e["done"] for e in edges])
+    assert edges[2]["err"] == 0, (tag, "the read refused")
+    assert edges[2]["q"] == want_q, (tag, hex(edges[2]["q"]), hex(want_q))
+
+
+def held(samples, field, value):
+    """A field that must not move on any sample."""
+    return all(s[field] == value for s in samples)
+
+
 def check_result(txn, region, addr, want_q, before):
     """An accepted read: the shape of the transaction, then its value."""
     idle, edges = txn["idle"], txn["edges"]
     assert strobes(idle) == set(), f"strobe before the command was issued: {strobes(idle)}"
+    # the armed sample is the one with the request asserted and the machine still idle;
+    # if it were a copy of the idle sample this assertion would pass for the wrong reason
+    assert txn["armed"]["start"] == 1 and txn["idle"]["start"] == 0, \
+        ("the armed sample is not armed", txn["armed"]["start"], txn["idle"]["start"])
     assert strobes(txn["armed"]) == set(), \
         f"strobe in IDLE with the request asserted: {strobes(txn['armed'])}"
     assert [e["done"] for e in edges] == [0, 0, 1], [e["done"] for e in edges]
@@ -126,8 +146,10 @@ def check_result(txn, region, addr, want_q, before):
     assert edges[0]["q"] == before["q"] and edges[1]["q"] == before["q"], \
         ("q moved before the capture edge", hex(edges[0]["q"]), hex(before["q"]))
     assert edges[2]["q"] == want_q, (hex(edges[2]["q"]), hex(want_q))
-    assert all(e["obj"] == before.get("obj", PRIME_OBJ) for e in edges), \
-        ("obj moved", [hex(e["obj"]) for e in edges], hex(before.get("obj", 0)))
+    # nothing but q may move, and q only on the capture edge
+    assert held([idle, txn["armed"], edges[0], edges[1]], "obj", before["obj"]), "obj moved"
+    assert held([idle, txn["armed"], edges[0], edges[1]], "hp", before["hp"]), "hp moved"
+    assert held([idle, txn["armed"], edges[0], edges[1]], "sp", before["sp"]), "sp moved"
     assert edges[2]["hp"] == before["hp"], (edges[2]["hp"], before["hp"])
     assert edges[2]["sp"] == before["sp"], (edges[2]["sp"], before["sp"])
 
@@ -136,6 +158,10 @@ def check_refusal(txn, code, before):
     """A refusal: nothing strobes, on any edge, and nothing moves."""
     idle, edges = txn["idle"], txn["edges"]
     assert strobes(idle) == set(), f"strobe before the command was issued: {strobes(idle)}"
+    # the armed sample is the one with the request asserted and the machine still idle;
+    # if it were a copy of the idle sample this assertion would pass for the wrong reason
+    assert txn["armed"]["start"] == 1 and txn["idle"]["start"] == 0, \
+        ("the armed sample is not armed", txn["armed"]["start"], txn["idle"]["start"])
     assert strobes(txn["armed"]) == set(), \
         f"strobe in IDLE with the request asserted: {strobes(txn['armed'])}"
     for i, edge in enumerate(edges):
@@ -145,12 +171,9 @@ def check_refusal(txn, code, before):
     # the new code from the edge that leaves EXEC onwards
     assert idle["err"] == before["err"], (idle["err"], before["err"])
     assert [e["err"] for e in edges] == [0, code, code], [e["err"] for e in edges]
-    for edge in edges:
-        assert edge["q"] == before["q"], (hex(edge["q"]), hex(before["q"]))
-        assert edge["obj"] == before.get("obj", PRIME_OBJ), \
-            (hex(edge["obj"]), hex(before.get("obj", 0)))
-        assert edge["hp"] == before["hp"] and edge["sp"] == before["sp"], \
-            (edge["hp"], edge["sp"], before)
+    for field in ("q", "obj", "hp", "sp"):
+        assert held([idle, txn["armed"], *edges], field, before[field]), \
+            (field, [hex(s[field]) for s in [idle, txn["armed"], *edges]])
 
 
 def check_cons(txn, before, a, b):
@@ -164,9 +187,11 @@ def check_cons(txn, before, a, b):
     assert [e["done"] for e in edges] == [0, 0, 1], [e["done"] for e in edges]
     assert idle["err"] == before["err"] and [e["err"] for e in edges] == [0, 0, 0], \
         (idle["err"], [e["err"] for e in edges])
-    # q is not the CONS answer, so it must not move; sp is not touched either
-    assert all(e["q"] == before["q"] for e in edges), "CONS moved q"
-    assert all(e["sp"] == before["sp"] for e in edges), "CONS moved sp"
+    # q and sp do not move on any sample; hp moves only on the capture edge
+    assert held([idle, txn["armed"], *edges], "q", before["q"]), "CONS moved q"
+    assert held([idle, txn["armed"], *edges], "sp", before["sp"]), "CONS moved sp"
+    assert held([idle, txn["armed"], edges[0], edges[1]], "hp", before["hp"]), \
+        "hp moved before the capture"
     assert edges[2]["hp"] == before["hp"] + 1
     assert edges[2]["obj"] == (O.TAG_CONS << O.TAG_SHIFT) | before["hp"]
 
@@ -225,12 +250,15 @@ def run_fixture(fx, spec, codes):
         extra = [{"cmd": CDR, "a": O.integer(7)}]
     machine = Machine(built.image())
     steps = list(setup) + list(extra)
-    # read every row a CONS was supposed to build, on this DUT, before scoring the
-    # command: a list whose rows were never written would otherwise be compared as zeros
+    # Read every row a CONS was supposed to build, on this DUT, before the fixture's own
+    # transactions: a list whose rows were never written would otherwise be compared as
+    # zeros, and a readback after a refusal would clear the error the next command has to
+    # recover from.
     readbacks = []
     for row in sorted(built.machine_rows):
         readbacks.append((len(steps), row))
         steps.append({"cmd": M1.CMD_READ_HEAP, "a": row})
+    steps += list(extra)
     scored = len(steps)
     steps.append({"cmd": dict(M1.M2.COMMANDS)[fx["command"]], "a": word, "b": other})
     if fx["command"] == "CONS":
@@ -265,10 +293,8 @@ def run_fixture(fx, spec, codes):
         assert out[len(setup)]["edges"][2]["err"] == codes["invalid"], \
             "the refusal did not refuse"
     for index, row in readbacks:
-        got = out[index]["edges"][2]["q"]
-        want = O.make_cell(*built.rows[row])
-        assert got == want, (fx["id"], f"row {row}", hex(got), hex(want))
-        assert out[index]["edges"][2]["err"] == 0, (fx["id"], f"row {row} read refused")
+        check_addressed_read(out[index], "heap", row, O.make_cell(*built.rows[row]),
+                             f"{fx['id']} row {row}")
     if fx["id"] == "M2-F43":
         # distinct pointers, both reading the same packed cell
         rows = [O.index_of(word), O.index_of(other)]
@@ -305,15 +331,17 @@ def run_fixture(fx, spec, codes):
         else:
             raise AssertionError(f"{fx['id']}: CHECK has no expectation model")
         idle, edges = txn["idle"], txn["edges"]
-        assert strobes(idle) == set() and all(strobes(e) == set() for e in edges), \
+        assert strobes(idle) == set() and strobes(txn["armed"]) == set() and \
+            all(strobes(e) == set() for e in edges), \
             (fx["id"], "a predicate strobed a region")
         assert [e["done"] for e in edges] == [0, 0, 1], fx["id"]
         assert idle["err"] == before["err"] and [e["err"] for e in edges] == [0, 0, 0], \
             (fx["id"], [e["err"] for e in edges])
         assert edges[0]["q"] == before["q"] and edges[1]["q"] == before["q"], fx["id"]
         assert edges[2]["q"] == want, (fx["id"], hex(edges[2]["q"]), hex(want))
-        assert all(e["obj"] == before["obj"] for e in edges), fx["id"]
-        assert edges[2]["hp"] == before["hp"] and edges[2]["sp"] == before["sp"], fx["id"]
+        assert held([idle, txn["armed"], *edges], "obj", before["obj"]), fx["id"]
+        assert held([idle, txn["armed"], *edges], "hp", before["hp"]), fx["id"]
+        assert held([idle, txn["armed"], *edges], "sp", before["sp"]), fx["id"]
         return fx["id"]
 
     cls = F.classify_with_hp(spec, word, before["hp"])
@@ -330,7 +358,9 @@ def run_fixture(fx, spec, codes):
             want = codes["invalid"]
         # the spec's own action for this class may name a different refusal: if it does,
         # the panel would print one code while the machine raised another
-        act = spec["actions"].get(fx["command"].lower(), {}).get(cls)
+        # the effective action, wildcard included: the renderer resolves "*" and the
+        # runner has to resolve it the same way or the panel can print another code
+        act = F.S.action(spec, fx["command"].lower(), cls)
         if isinstance(act, dict) and act.get("refuse") is not None:
             named = act["refuse"]
             resolved = codes.get(named, named) if isinstance(named, str) else named
@@ -355,20 +385,23 @@ def run_all(spec=None, table=None):
     # refusal that restored them to reset would be visible
     sweep = [fx for fx in table["fixtures"] if fx.get("id") == "M2-F20"][0]
     codes_list = sweep["unused_code"]
-    built = F.Built()
-    live = built.operand(sweep["operand"])          # a list, made by CONS below
+    built, setup_steps, live, _ = build(sweep, spec)
     machine = Machine(built.image())
-    steps = [{"cmd": M1.CMD_CONS, "a": built.symbol("NUMBERP"), "b": O.NIL,
-              "q": PRIME_Q, "obj": PRIME_OBJ}]
+    steps = [dict(step) for step in setup_steps]
+    steps[0]["q"] = PRIME_Q
+    steps[0]["obj"] = PRIME_OBJ
     steps += [{"cmd": c, "a": live, "b": O.NIL} for c in codes_list]
     out = machine.run(steps)
-    # the operand is live only if the setup CONS succeeded and moved hp over its row
-    setup = out[0]["edges"]
-    assert setup[2]["err"] == 0 and setup[2]["hp"] == built.hp, "the sweep's setup CONS failed"
-    after = state_of(setup)
-    for txn in out[1:]:
+    # the operand is live only if the setup CONS succeeded, wrote its row and moved hp
+    for i, txn in enumerate(out[:len(setup_steps)]):
+        check_cons(txn, {"hp": built.boot_hp + i, "sp": 0, "err": 0, "q": PRIME_Q,
+                         "obj": PRIME_OBJ}, 0, 0)
+    last = state_of(out[len(setup_steps) - 1]["edges"])
+    assert last["hp"] == built.hp, ("the sweep's setup did not reach the modelled row", last)
+    after = last
+    for txn in out[len(setup_steps):]:
         check_refusal(txn, codes["no_such"], after)
-        assert txn["edges"][2]["hp"] == setup[2]["hp"], "a refused code moved hp"
+        assert txn["edges"][2]["hp"] == last["hp"], "a refused code moved hp"
         after = state_of(txn["edges"])
     ran.append("M2-F20")
 
