@@ -35,7 +35,7 @@
     {
       "id": "M2-02",
       "kind": "simulated",
-      "statement": "M2 uses the next two codes, CAR = 16 and CDR = 17, widens the port to five bits, and changes nothing else on the port: a, b, din, q, obj, err, hp, sp keep their widths. Codes 18 to 31 stay unused.",
+      "statement": "M2 uses the next two codes, CAR = 16 and CDR = 17, and widens the command port to five bits. The other port widths are what the figures measure from the module; this claim does not assert them. Codes 18 to 31 stay unused.",
       "source": "M1's port shape; the review round's instruction to separate a fact from a commitment",
       "value": {
         "car": 16,

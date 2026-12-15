@@ -35,10 +35,11 @@ in all three answers.
 ## 1. The port
 
 M2-01 is the fact: M1 defines sixteen codes, 0 to 15, and the command port is four
-bits wide. M2-02 is the commitment it forces: CAR = 16, CDR = 17, the port becomes
-five bits, and nothing else on the port changes — `a`, `b`, `din`, `q`, `obj`,
-`err`, `hp`, `sp` keep their widths. Codes 18 to 31 stay unused, and M2-14 decides
-what they do rather than leaving them undefined.
+bits wide. M2-02 is what follows from it: CAR = 16, CDR = 17, and the command port
+becomes five bits wide. The other port widths are what the figures read from the module,
+not something this claim asserts — an earlier version said "nothing else changes" and the
+validator could not have shown it. Codes 18 to 31 stay unused, and M2-14 decides what they
+do rather than leaving them undefined.
 
 M2-10 is the per-command region rule, stated distributively because version 0.1 got
 it wrong: CAR reads `heap` only, CDR reads `heap` or `syms`, never both, and neither
