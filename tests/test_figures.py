@@ -211,6 +211,7 @@ def test_a_failed_synthesis_publishes_no_manifest(tmp_path):
                        '  dest=${rest%%;*}\n'
                        '  echo "module top(); /* partial */ endmodule" > "$dest"\n'
                        '  test -s "$dest"\n'             # the write really happened
+                       '  wc -c < "$dest" > build/stub_size\n'
                        '  echo "$dest" > build/stub_dest\n'
                        "  touch build/stub_ran\n"
                        '  echo "fake: synthesis failed" >&2\n'
@@ -228,6 +229,10 @@ def test_a_failed_synthesis_publishes_no_manifest(tmp_path):
     wrote = (tmp_path / "build" / "stub_dest").read_text().strip()
     assert wrote == "build/m1_netlist.v.partial", \
         f"the producer asked yosys to write {wrote}, not a partial file"
+    # the stub really wrote: a stub that only records a destination would prove nothing
+    # about what a failure after write_verilog leaves behind
+    assert int((tmp_path / "build" / "stub_size").read_text().strip()) > 0, \
+        "the stub recorded a destination without writing to it"
     assert not (tmp_path / "build" / "m1_netlist.v").exists(), "a failed run left a netlist"
     assert not (tmp_path / "build" / "m1_netlist.v.partial").exists(), \
         "a failed run left its partial output behind"
