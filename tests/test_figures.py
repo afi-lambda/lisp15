@@ -201,6 +201,74 @@ def test_plane_rule_is_the_rtl_rule():
         assert (fetched["err"] == ERR_OK) == pointer, (hex(word), what, fetched)
 
 
+def probe(cmd, a=0, b=0, sp=None):
+    """Run one command and sample the strobes it asserts and what it captured."""
+    dut = M1(IMG)
+    sim = Simulator(dut)
+    sim.add_clock(1e-6)
+    out = {}
+
+    async def bench(ctx):
+        ctx.set(dut.start, 0)
+        ctx.set(dut.cmd, cmd)
+        ctx.set(dut.a, a)
+        ctx.set(dut.b, b)
+        if sp is not None:
+            ctx.set(dut.sp, sp)
+        await ctx.tick()
+        ctx.set(dut.start, 1)
+        await ctx.tick()
+        ctx.set(dut.start, 0)
+        out["stack_r_addr"] = ctx.get(dut.stack.r_addr)
+        out["stack_r_en"] = ctx.get(dut.stack.r_en)
+        out["heap_r_addr"] = ctx.get(dut.heap.r_addr)
+        out["heap_r_en"] = ctx.get(dut.heap.r_en)
+        await ctx.tick()
+        out["err"] = ctx.get(dut.err)
+        await ctx.tick()
+        out["q"] = ctx.get(dut.q)
+
+    sim.add_testbench(bench)
+    sim.run()
+    return out
+
+
+def test_the_command_table_is_the_machines_behaviour():
+    """FIG-16 - the rows of the command table are claims the module keeps
+    Claims: each row's region is the region that command strobes, its error list contains every error the contexts produced, READ_STACK reads the row it is given rather than the frame on top, POP reads sp-1, and ATOM answers NIL for a cons and T for other valid objects
+    """
+    import check_figure_contract as C
+    from lisp15.m1 import CMD_ATOM, CMD_POP, CMD_READ_STACK
+
+    sweep = F.command_sweep()
+    for code, name in F.commands():
+        region, _effect, _capture, listing = C.COMMANDS[code]
+        claimed = {part.strip() for part in region.split(",") if part.strip() != "-"}
+        measured = sweep[name]["reads"] | sweep[name]["writes"]
+        assert claimed == measured, (name, "region", claimed, measured)
+        listed = {part.strip() for part in listing.split(",") if part.strip() != "-"}
+        assert sweep[name]["errors"] <= listed, (name, "errors", sweep[name]["errors"], listed)
+
+    # a read of the stack reads the row it is handed; the frame on top is POP's business
+    read = probe(CMD_READ_STACK, a=5, sp=0)
+    assert read["stack_r_en"] == 1 and read["stack_r_addr"] == 5, read
+    popped = probe(CMD_POP, a=5, sp=1)
+    assert popped["stack_r_en"] == 1 and popped["stack_r_addr"] == 0, popped
+
+    # ATOM: NIL for a cons, T for every other valid object
+    cons = O.cons(206)                     # a pointer to a live row, not a packed cell
+    assert probe(CMD_ATOM, a=cons)["q"] == O.NIL
+    assert probe(CMD_ATOM, a=O.NIL)["q"] == O.t()
+
+    # the rows say that, and the table does not present itself as a behavioural check
+    assert "sp-1" in C.COMMANDS[CMD_POP][1] and "sp-1" in C.COMMANDS[CMD_POP][2]
+    assert "sp-1" not in C.COMMANDS[CMD_READ_STACK][1]
+    assert "sp-1" not in C.COMMANDS[CMD_READ_STACK][2]
+    assert "NIL for a cons" in C.COMMANDS[CMD_ATOM][2]
+    text = (C.__doc__ or "") + (C.main.__doc__ or "")
+    assert "behaviour" not in text and "inventory" in text
+
+
 # ------------------------------------------------------- the figures as files
 
 def test_floorplan_prints_derived_numbers():

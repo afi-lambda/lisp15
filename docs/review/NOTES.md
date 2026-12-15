@@ -546,3 +546,24 @@ that the manifest name exactly that set plus the netlist being opened, and then 
 every digest. `synth_m1.py` removes the old netlist and manifest first, writes the manifest
 only after a zero exit and a netlist on disk, and the panel gate compares the whole tree
 before and after rendering instead of only `docs/arch`, so its docstring is now true.
+
+### 2026-12-15 — blocker three, `test_the_command_table_is_the_machines_behaviour`
+
+The review found two rows of `check_figure_contract.COMMANDS` contradicted by `m1.py`:
+`READ_STACK` claimed to read the frame at `sp-1` (it reads `a_r[:9]`; POP is the one that
+reads `sp-1`), and `ATOM` claimed "T for a cons, else NIL" (the module answers NIL for a
+cons and T for every other valid object). The test written for it derives the region
+column and the error list from the measured sweep and then drives the two address claims:
+
+    >       assert "sp-1" not in C.COMMANDS[CMD_READ_STACK][1]
+    E       AssertionError: assert 'sp-1' not in 'reads the frame at sp-1'
+
+It also caught the test's own first mistake: `make_cell(NIL, NIL)` is a packed cons row,
+not a cons pointer, so ATOM answered T until the operand became `cons(206)`.
+
+Fix: both rows corrected, the region and error columns now cross-checked against the
+sweep on every command, and the script's docstring and success line say what it is - an
+inventory check, with the behavioural comparison in FIG-16. `CONTRACT.md` O10 now
+distinguishes "no result, no pointer moved" from "no strobe": an empty POP raises
+`STACK_EMPTY`, keeps `q` and `sp`, and still asserts `stack.r_en` at address 511, which
+the probe run confirms.

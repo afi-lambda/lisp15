@@ -1,10 +1,16 @@
-"""The command table, as text, and the check that every row is exercised.
+"""The command table, as text, and an inventory check over it.
 
 Earlier this script proved that every command was drawn in a figure. That was
 the wrong gate: a command can be documented and tested without being a picture,
-and demanding a picture pushed decoration into the figures. What matters is that
-every command has a row here, that the row agrees with the module, and that a
-fixture exercises it or the gap is written down.
+and demanding a picture pushed decoration into the figures.
+
+What this script checks is inventory: every command in the module has a row,
+every row names a command that exists, every error code has a name, every figure
+it lists is present and well formed, and every command is either claimed by a
+fixture that exists or carries a written reason for the gap. It does not compare
+a row's effects with the RTL - the region column and the error list are compared
+with the measured sweep in tests/test_figures.py::FIG-16, and the two rows that
+were wrong there were wrong because nothing was comparing them.
 
 Exit status is non-zero when something is missing, so it can be used as a gate.
 """
@@ -31,12 +37,12 @@ COMMANDS = {
     4: ("names", "reads entry a", "the 144-bit entry", "-"),
     5: ("stack", "writes din at sp", "sp+1", "STACK_FULL"),
     6: ("stack", "reads the frame at sp-1", "the 90-bit frame, sp-1", "STACK_EMPTY"),
-    7: ("stack", "reads the frame at sp-1", "the 90-bit frame", "-"),
+    7: ("stack", "reads row a", "the 90-bit frame at a", "-"),
     8: ("ucode", "reads word a", "the 36-bit word", "-"),
     9: ("rbuf", "reads char a", "one character", "-"),
     10: ("pbuf", "reads char a", "one character", "-"),
     11: ("-", "decodes a", "1 if well formed", "INVALID"),
-    12: ("-", "decodes a", "T for a cons, else NIL", "INVALID"),
+    12: ("-", "decodes a", "NIL for a cons, T for other valid objects", "INVALID"),
     13: ("-", "decodes a", "T for NIL, else NIL", "INVALID"),
     14: ("-", "compares a and b", "T if equal, else NIL", "INVALID"),
     15: ("heap, syms", "reads what a points at", "the row or the record", "INVALID"),
@@ -142,7 +148,8 @@ def main():
         for p in problems:
             print("  -", p)
         return 1
-    print("command table complete: every command is documented and exercised")
+    print("command table complete: every command has a row, every fixture named exists, "
+          "and every gap is written down")
     return 0
 
 
