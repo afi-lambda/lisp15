@@ -754,3 +754,67 @@ Red first: the first sweep run reported three claims that no test defended.
 After those three, 25 of 25 named claims fail a test when broken. `check_panels_clean.py`
 now runs the sweep after the byte comparison, so a panel that regenerates exactly and is
 misread anyway cannot pass the gate.
+
+## Round twelve - the sweep, corrected
+
+The twelfth review said keep the sweep and fixed what it was actually measuring. It was
+right on the first point and it took ten seconds to confirm: `ElementTree` writes SVG
+children as `<ns0:rect>` unless the default namespace is registered, so the word-plane and
+atlas tests - which count literal `<rect` - failed on the round-trip and not on the
+mutation. Four of the 25 kills were "the test noticed we rewrote the file".
+
+What changed in the tool:
+
+- `ET.register_namespace("", SVG_NS)`, so a round-trip preserves `<rect`;
+- a baseline first: every panel is copied to a temporary directory, round-tripped through
+  the same write path with no mutation, and every selected test is run against those bytes
+  and has to pass. A round-trip that fails a test stops the sweep, because nothing below it
+  would mean anything;
+- attribution: each test runs by node id and has to report exactly one failure, and the
+  mutation has to have changed the file's bytes. Errors and no-op mutations are their own
+  status, not kills;
+- the panels mutated are a copy of `LISP15_FIGURE_DIR` - the render the gate has just
+  compared with HEAD - so the semantic checks read the bytes that were verified, and
+  nothing under `docs/arch` is written. `tests/test_figures.py` now takes that variable.
+
+Mutants repaired, each of which had been testing something next to its claim:
+
+- the "diagonal" capture marker moved both endpoints down and stayed vertical; it now
+  changes `x2` only;
+- "one period off" moved 60 px when a period is 151.7; it now moves by the shade's width;
+- "the error marker removed" deleted every red line including the err bus's own
+  transitions; it deletes only the dashed marker;
+- "a lane's words stay with their lane" moved the label into the footer, where the generic
+  band rule caught it; it now moves it into the accepted lane's body, so the per-label
+  assertion is what fails;
+- "the verdict digit" inverted a whole column; it now inverts the boundary row's second-top
+  cell, one disc;
+- "every witness has a row" removed two labels; it now removes the whole row, discs
+  included, and uses `0x10000` rather than the boundary word the test names separately;
+- "the atlas count" took the first `N read` substring it found; it targets the sentence that
+  states the count.
+
+New claims the sweep now breaks, from the review's table of joins: the two DEREF column
+headings swapped (the reader would get the boundary verdict backwards), a refusal drawn
+`fill="none"` (which "not green" accepts), the accepted lane's strobe row flattened with
+the shade and label left in place, and a completion sentence moved a period off its edge.
+The first and last needed a test that did not exist: the dots test now binds each DEREF
+column to its heading and requires the discs' fills to be exactly the two known colours,
+and the trace test asserts the w_en row's high segments are the periods the samples name
+and that both completion sentences sit on the capture edge's x.
+
+Over-fitting removed, as the review asked: the prose-by-string-length rule is gone (every
+text only has to lie in the header, a lane or the footer now), the `capture edge` labels are
+required one per lane rather than in file order, and the decodings are checked as kind plus
+identifier rather than as exact sentences, so wording and layout stay free.
+
+Claims narrowed: `render_traces.py` no longer says it asserts "all of it"; the floor-plan
+test's docstring admits it skips the two buffer shapes; the README says the sweep is a floor
+of about 60 elements out of 6,600, not a proof; `render_command.py` takes the highlighted row
+and its cell from the sampled `w_addr`/`w_data` instead of rebuilding them from the operands,
+and its comment no longer says the state is DONE after the edge that leaves DONE.
+
+Still not reached by the sweep, and left as known gaps: which tower a floor-plan shape label
+belongs to, the word plane's legend-to-colour mapping and the boundary cell itself, which
+region a command's atlas footprint points at, and where the boot image's drawn CAR link
+lands. Those need geometry-to-model bindings per panel, not one more string mutation.

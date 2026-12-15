@@ -230,8 +230,8 @@ def _valid(word):
 def command_lane(y, samples, a_word, b_word, accepted, title):
     """Three frames for one command: the request, the guards and strobe, the end."""
     b = [d.text(40, y - 8, title, 10, INK, weight="bold")]
-    # frame three is the result of the edge that leaves DONE: the state is DONE and the
-    # capture has just landed, so the note names the edge, not an action inside the state
+    # frame three is the result of the edge that leaves DONE: the sample is taken after that
+    # edge, so the note names the edge rather than an action inside a state
     done_note = ("on the edge leaving DONE: done rises, obj and hp capture" if accepted
                  else "on the edge leaving DONE: done rises, nothing is captured")
     for i, (t, sub) in enumerate(frames_for(done_note)):
@@ -258,9 +258,11 @@ def command_lane(y, samples, a_word, b_word, accepted, title):
         b.append(d.text(x + 16, y + 126,
                         f"w_en {samples[2]['w_en']}, err {samples[3]['err']}", 8.5,
                         INK, mono=True))
+    # the highlighted row and its cell come from the samples, not from the operands: the
+    # caption says the strobe wrote here, and "here" has to be what the machine strobed
     b += rows(x + 240, y + 62, 112, samples[2]["hp"],
-              marked=207 if samples[2]["w_en"] else None,
-              mark_word=O.make_cell(a_word, b_word) if samples[2]["w_en"] else None,
+              marked=samples[2]["w_addr"] if samples[2]["w_en"] else None,
+              mark_word=samples[2]["w_data"] if samples[2]["w_en"] else None,
               mark_fill="#fed7aa")
 
     # frame 3: capture. The rows themselves do not need redrawing here; what

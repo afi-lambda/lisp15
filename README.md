@@ -76,12 +76,16 @@ end), one command in three clocks, all sixteen codes as footprints, the legality
 table as its appendix, and the two-command trace.
 
 `tools/check_panels_clean.py` renders all seven out of tree and compares them with
-the bytes committed at `HEAD`, then runs `tools/mutate_figures.py`, which breaks one
-drawn claim at a time - the shade moved into the other lane, a verdict digit reversed
-while its disc keeps its colour, a decoding blanked, a word's row removed, a printed
-count off by one - and requires a test to fail for each. Bytes are not claims: a panel
-can regenerate exactly and still be misread, and the sweep is what asks whether the
-tests would notice.
+the bytes committed at `HEAD`. Bytes are not claims - a panel can regenerate exactly
+and still be misread - so the gate then runs `tools/mutate_figures.py` on those same
+rendered bytes: 29 named claims, each broken in one respect (the shade moved into the
+other lane, a verdict digit reversed while its disc keeps its colour, the two DEREF
+headings swapped, the strobe row flattened, a decoding blanked, a witness removed, a
+printed count off by one) and each required to make its own test fail. The sweep first
+establishes that a no-op round-trip through the same write path passes, so a kill
+cannot be the round-trip; a mutation that changes nothing is reported as such, not as a
+kill. It is a floor, not a proof: 6,600 elements are drawn and about 60 are mutated, and
+`docs/review/NOTES.md` lists the joins it does not reach.
 
 The numbers, words and verdicts in them come from `tools/figures_model.py`, which
 asserts them against the module, the boot image and the mapped netlist before

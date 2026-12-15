@@ -13,8 +13,11 @@ index those samples produced: the shading on the periods where `w_en` reads 1,
 the error marker on the first period where `err` is non-zero, the completion
 marker on the period where `done` first reads 1. The words beside the markers
 come from the same samples, so a label cannot drift away from the period it sits
-on. The script asserts all of it and exits non-zero rather than drawing a
-machine that no longer behaves this way.
+on. The script asserts what it samples and where it places each marker, and exits
+non-zero rather than drawing a machine that no longer behaves this way. The lane
+titles, the shared ruler's wording and the footnotes are written by hand; the ones
+that state a fact the samples can be asked about are checked in
+tests/test_figures.py against the SVG.
 """
 
 import os

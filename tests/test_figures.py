@@ -35,7 +35,9 @@ import figures_model as F                      # noqa: E402
 from lisp15 import boot, objects as O          # noqa: E402
 from lisp15.m1 import CMD_CHECK, CMD_DEREF, ERR_OK, M1   # noqa: E402
 
-ARCH = os.path.join(ROOT, "docs", "arch")
+# the panels under test. LISP15_FIGURE_DIR lets the mutation sweep point these tests at a
+# copy of the bytes the gate verified, instead of at whatever the working tree holds.
+ARCH = os.environ.get("LISP15_FIGURE_DIR") or os.path.join(ROOT, "docs", "arch")
 IMG = boot.build_boot()
 
 
@@ -349,7 +351,7 @@ def test_the_command_table_is_the_machines_behaviour():
 
 def test_floorplan_prints_derived_numbers():
     """FIG-04 - the plan's numbers are the source's numbers
-    Claims: every shape, occupancy count, block RAM count, hp and sp label on the floor plan is the derived value
+    Claims: every region's shape except the two buffers, the heap and symbol occupancy footnotes, the block RAM counts the netlist gives, and the hp, frontier and sp labels are the derived values; the buffer shapes are drawn but not asserted here
     """
     text = svg("m1-floorplan.svg")
     regions = F.regions()
@@ -441,38 +443,44 @@ def test_legality_dots_follow_the_verdicts():
     """FIG-L01 - each row's dots are the verdict for the word printed in that row
     Claims: row 207 is 0 in DEREF at hp=207 and 1 at hp=208, symbol 511 is 0 at both tops, a fixnum or a character is 0 at both although it is live, and the CHECK dot is green exactly when objects.check accepts the word; each row is matched to its own printed word rather than to a position
     """
+    import render_legality as rl
+
     # The expected verdicts for all sixteen witness words, written here rather than
     # derived from the renderer: DEREF needs CHECK to pass, a kind with something to read
     # (a cons row, or a symbol that is not a function) and a live pointer at that heap top.
+    # word -> (verdict at hp 207, at hp 208, the kind the row must name, the number or
+    # character that identifies it). The kind and the number are the row's own facts; how
+    # the sentence around them is worded is not pinned, so copy and layout stay free.
     want = {
-        0x00000: (0, 0, "FIXNUM 0"),
-        0x0FFFF: (0, 0, "FIXNUM -1"),
-        0x08000: (0, 0, "FIXNUM -32768"),
-        0x10000: (1, 1, "CONS row 0"),
-        0x100CE: (1, 1, "CONS row 206, last live row at hp 207"),
-        0x100CF: (0, 1, "CONS row 207, the boundary"),
-        0x1F0CF: (0, 0, "CONS 207 with reserved bits 15:12 set"),
-        0x20000: (1, 1, "SYMBOL 0, NIL"),
-        0x20008: (1, 1, "SYMBOL 8, CAR"),
-        0x201FF: (0, 0, "SYMBOL 511, inside the store, never interned"),
-        0x20200: (0, 0, "SYMBOL 512, past the symbol store"),
-        0x28020: (0, 0, "FUNCTION 32, well formed, no table at M1"),
-        0x28040: (0, 0, "FUNCTION 64, past the function table"),
-        0x30041: (0, 0, "CHARACTER 'A'"),
-        0x30080: (0, 0, "CHARACTER 128, past the character set"),
-        0x34000: (0, 0, "SPECIAL, reserved at M1"),
+        0x00000: (0, 0, "FIXNUM", "0"),
+        0x0FFFF: (0, 0, "FIXNUM", "-1"),
+        0x08000: (0, 0, "FIXNUM", "-32768"),
+        0x10000: (1, 1, "CONS", "0"),
+        0x100CE: (1, 1, "CONS", "206"),
+        0x100CF: (0, 1, "CONS", "207"),
+        0x1F0CF: (0, 0, "CONS", "207"),
+        0x20000: (1, 1, "SYMBOL", "0"),
+        0x20008: (1, 1, "SYMBOL", "8"),
+        0x201FF: (0, 0, "SYMBOL", "511"),
+        0x20200: (0, 0, "SYMBOL", "512"),
+        0x28020: (0, 0, "FUNCTION", "32"),
+        0x28040: (0, 0, "FUNCTION", "64"),
+        0x30041: (0, 0, "CHARACTER", "A"),
+        0x30080: (0, 0, "CHARACTER", "128"),
+        0x34000: (0, 0, "SPECIAL", ""),
     }
-    GREEN = "#15803d"
+    GREEN, FALSE_RED = "#15803d", "#b91c1c"
 
     rows = legality_rows()        # word -> {y, decodes, dot colour and digit by x}
 
     assert 0x100CF in rows and 0x201FF in rows, "the two reviewed words must be drawn"
     assert set(rows) == set(want), (sorted(rows), sorted(want))
-    for word, (at207, at208, decoding) in want.items():
+    for word, (at207, at208, kind, ident) in want.items():
         row = rows[word]
         # the decoding printed on the row is that row's own: blanking it, shifting it up a
         # row, or swapping two rows' words all fail here
-        assert row["decodes"] == decoding, (hex(word), row["decodes"], decoding)
+        assert row["decodes"].startswith(kind), (hex(word), row["decodes"])
+        assert ident in row["decodes"], (hex(word), row["decodes"], ident)
         for column, verdict in ((600, at207), (730, at208)):
             # the disc and the digit printed inside it are one claim: reversing the digits
             # while leaving the fills alone has to fail here
@@ -490,6 +498,20 @@ def test_legality_dots_follow_the_verdicts():
 
     # and the labels really are distinct, so a swapped pair cannot pass
     assert len({row["y"] for row in rows.values()}) == len(rows)
+
+    # the two DEREF columns are bound to their headings: swapping the headings while the
+    # dots keep their x would tell the reader the boundary verdict backwards
+    headings = {float(el.get("x")): (el.text or "").strip()
+                for el in ET.fromstring(svg("m1-legality.svg")).iter()
+                if el.tag.endswith("text") and el.get("x") in ("560", "690")}
+    assert f"hp {rl.HP}" in headings[560.0], headings
+    assert f"hp {rl.HP + 1}" in headings[690.0], headings
+
+    # a refusal is drawn in the false colour, not left unfilled: "not green" would accept
+    # fill="none", which draws nothing at all
+    fills = {el.get("fill") for el in ET.fromstring(svg("m1-legality.svg")).iter()
+             if el.tag.endswith("circle")}
+    assert fills == {GREEN, FALSE_RED}, fills
 
 
 def test_the_legality_checks_fail_when_liveness_is_wrong():
@@ -798,13 +820,6 @@ def test_trace_markers_sit_on_the_sampled_events():
             continue
         band = band_of(float(el.get("y")))
         assert band is not None, f"{text!r} is drawn between the bands"
-        subtitle = {"accepted": accepted + 18.0, "refused": refused + 18.0}
-        if len(text) > 60:                     # prose: the header, a lane's subtitle, the footer
-            assert band in ("header", "footer") or (
-                band in subtitle and abs(float(el.get("y")) - subtitle[band]) < 1.0), \
-                (text[:40], band)
-        else:                                 # a label or a sample: in a lane, or the ruler
-            assert band != "footer", (text, band)
 
     # and every label that makes a claim is in the lane that makes it
     for label, band in (("strobes", "accepted"), ("no strobe", "refused"),
@@ -812,8 +827,27 @@ def test_trace_markers_sit_on_the_sampled_events():
                         ("done rises; obj and hp capture", "accepted"),
                         ("done rises; nothing captured", "refused")):
         assert band_of(where[label][0][1]) == band, (label, where[label])
-    assert [band_of(y) for _, y in where["capture edge"]] == ["accepted", "refused"], \
+    # one capture-edge label per lane; which of the two comes first in the file is not a
+    # property of the drawing
+    assert {band_of(y) for _, y in where["capture edge"]} == {"accepted", "refused"}, \
         where["capture edge"]
+
+    # the strobe row itself: high segments in the accepted lane at exactly the periods
+    # w_en read 1, and none at all in the refused lane. Flattening the waveform while
+    # leaving the shade and its label in place passes every check above.
+    horizontal = [(float(el.get("x1")), float(el.get("y1")), float(el.get("x2")))
+                  for el in svg_root.iter(ns + "line")
+                  if abs(float(el.get("y1")) - float(el.get("y2"))) < 0.5]
+    for top, strobes in ((accepted, {strobe_i}), (refused, set())):
+        row_y = top + 72 + rt.ROW - 10          # heap.w_en is the second row, high level
+        drawn = {round((x1 - (rt.X0 + 2)) / step)
+                 for x1, y, _ in horizontal
+                 if abs(y - row_y) < 0.5 and abs((x1 - rt.X0) % step - 2) < 1.0}
+        assert drawn == strobes, (top, sorted(drawn), sorted(strobes))
+
+    for label in ("done rises; obj and hp capture", "done rises; nothing captured"):
+        x, _ = only(label)
+        assert abs(x - (rt.X0 + done_i * step + 6)) < 1.0, (label, x)
 
     dots = [(round(float(el.get("cx"))), round(float(el.get("cy"))))
             for el in svg_root.iter(ns + "circle")]

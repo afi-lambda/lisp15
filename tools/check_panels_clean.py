@@ -98,28 +98,31 @@ def main():
             assert os.path.exists(path), f"{panel_owner(name)} did not write {name}"
             rendered[name] = hashlib.sha256(open(path, "rb").read()).hexdigest()
 
-    rewrote = changed(rendered, reference)
-    assert not rewrote, ("these panels do not reproduce the bytes committed at HEAD:\n" +
-                         "\n".join(rewrote))
-    # symmetric: a tracked file restored to HEAD loses its status line, which a one-way
-    # difference cannot see. Only the path set is compared, not the bytes of files the
-    # gate never writes.
-    now = snapshot()
-    assert now == was, ("git status changed while the gate ran:\n" +
-                        "\n".join(sorted(now ^ was)))
-    print(f"{len(EXPECTED)} panels reproduce the bytes committed at HEAD; the panels were "
-          "rendered out of tree and git status is unchanged")
+        rewrote = changed(rendered, reference)
+        assert not rewrote, ("these panels do not reproduce the bytes committed at HEAD:\n"
+                             + "\n".join(rewrote))
 
-    # Bytes are not claims. The sweep breaks each drawn claim in turn and requires a test
-    # to fail; a panel that regenerates exactly and is nevertheless misread would pass the
-    # comparison above, which is why this runs here.
-    sweep = subprocess.run([sys.executable, os.path.join(HERE, "mutate_figures.py")],
-                           capture_output=True, text=True, cwd=ROOT)
-    tail = [ln for ln in sweep.stdout.strip().splitlines() if ln.startswith(("NOT CAUGHT",
-                                                                            "NO-OP"))]
-    assert not tail, ("the sweep found claims that no test defends:\n" + "\n".join(tail))
-    assert sweep.returncode == 0, sweep.stderr[-800:]
-    print([ln for ln in sweep.stdout.splitlines() if "named claims" in ln][-1].strip())
+        # symmetric: a tracked file restored to HEAD loses its status line, which a one-way
+        # difference cannot see. Only the path set is compared, not the bytes of the files
+        # the gate never writes.
+        now = snapshot()
+        assert now == was, ("git status changed while the gate ran:\n" +
+                            "\n".join(sorted(now ^ was)))
+        print(f"{len(EXPECTED)} panels reproduce the bytes committed at HEAD; the panels "
+              "were rendered out of tree and git status is unchanged")
+
+        # Bytes are not claims. The sweep breaks each drawn claim in turn and requires the
+        # test that defends it to fail. It reads the directory verified above - not the
+        # working tree, where a local edit could stand in for the committed panel - and
+        # mutates a copy of it.
+        env = dict(os.environ, LISP15_FIGURE_DIR=out,
+                   PYTHONPATH=os.path.join(ROOT, "src"))
+        sweep = subprocess.run([sys.executable, os.path.join(HERE, "mutate_figures.py")],
+                               capture_output=True, text=True, cwd=ROOT, env=env)
+        assert sweep.returncode == 0, ("the sweep found claims that no test defends:\n" +
+                                       (sweep.stdout + sweep.stderr)[-2000:])
+        print([ln for ln in sweep.stdout.splitlines()
+               if "named claims" in ln][-1].strip())
 
 
 def panel_owner(name):
