@@ -211,10 +211,10 @@ def main():
             b.append(d.line(cx, 114, cx, 790, "#e2e8f0", 1, marker=False))
 
     lane(b, 130, "CONS  NIL, NIL", "0x20000, 0x20000   \u2192   obj 0x100CF, hp 207 "
-                                   "\u2192 208", ok[1:6], True)
+                                   "\u2192 208", ok[:6], True)
     b.append(d.line(40, 430, 1180, 430, "#cbd5e1", 1, marker=False))
     lane(b, 460, "CONS  0x1F0CF, NIL", "reserved bits set in a cons word   \u2192   "
-                                       "err 4, nothing written", no[1:6], False)
+                                       "err 4, nothing written", no[:6], False)
 
     b.append(d.text(40, 800, "Read across: start, w_en and done line up; on the "
                              "refused lane no address appears, obj stays blank and "
