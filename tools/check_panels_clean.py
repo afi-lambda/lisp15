@@ -21,6 +21,14 @@ def main():
         run = subprocess.run([sys.executable, os.path.join(HERE, panel + ".py")],
                              capture_output=True, text=True, cwd=ROOT)
         assert run.returncode == 0, (panel, run.stderr[-800:])
+    # the eight panels: the atlas writes m1-commands.svg, the command panel m1-command.svg
+    expected = ("m1-floorplan.svg", "m1-wordplane.svg", "m1-bootimage.svg",
+                "m1-command.svg", "m1-commands.svg", "m1-legality.svg", "m1-traces.svg",
+                "m2-dispatch.svg")
+    tracked = subprocess.run(["git", "ls-files", "docs/arch"], capture_output=True,
+                             text=True, cwd=ROOT).stdout.split()
+    for name in expected:
+        assert os.path.join("docs/arch", name) in tracked, f"{name} is not tracked"
     diff = subprocess.run(["git", "status", "--porcelain", "--", "docs/arch"],
                           capture_output=True, text=True, cwd=ROOT)
     assert diff.returncode == 0, diff.stderr

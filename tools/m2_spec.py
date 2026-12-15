@@ -347,7 +347,10 @@ def _m2_block_rams():
         assert now == digest, f"{rel} changed since build/m2_synth.log was written"
     current = sorted(os.path.relpath(p, os.path.join(HERE, ".."))
                      for p in glob.glob(os.path.join(HERE, "..", "src/lisp15/*.py")))
-    assert set(current) == set(recorded), "the RTL file set changed since that synthesis"
+    current += ["tools/synth_m2.py", "tools/synth_m1.py"]
+    assert set(current) == set(recorded), \
+        ("the file set changed since that synthesis",
+         sorted(set(current) ^ set(recorded)))
     source = os.path.join(HERE, "..", "src", "lisp15", "m1.py")
     text = open(path).read()
     tail = text[text.rfind("=== top ==="):]

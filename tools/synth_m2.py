@@ -67,7 +67,8 @@ def main():
     # is invalidated only by a change to the RTL that produced these numbers
     import hashlib
     import glob
-    sources = sorted(glob.glob("src/lisp15/*.py"))
+    sources = sorted(glob.glob("src/lisp15/*.py")) + ["tools/synth_m2.py",
+                                                      "tools/synth_m1.py"]
     digests = {p: hashlib.sha256(open(p, "rb").read()).hexdigest() for p in sources}
     open("build/m2_synth.inputs", "w").write(json.dumps(digests, indent=2) + "\n")
     cells, in_stat = {}, False

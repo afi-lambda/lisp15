@@ -110,19 +110,55 @@ def strobes(snap, kinds=("r_en", "w_en")):
     return {(name, kind) for name in REGIONS for kind in kinds if snap[name][kind]}
 
 
-def check_addressed_read(txn, region, addr, want_q, tag):
-    """A read of a named row: the strobe, the address, then the value."""
+def check_addressed_read(txn, region, addr, want_q, before, tag):
+    """A read of a named row: the strobe, the address, then the value.
+
+    It is a full transaction, so it gets the same window: nothing moves but q, and q only
+    on the capture edge. `before` carries the q it must move away from, so a read that
+    happens to equal the previous value is not mistaken for no read at all.
+    """
     edges = txn["edges"]
+    check_edges(tag, txn)
     assert strobes(edges[0]) == {(region, "r_en")}, (tag, strobes(edges[0]))
     assert edges[0][region]["r_addr"] == addr, (tag, edges[0][region]["r_addr"], addr)
-    assert [e["done"] for e in edges] == [0, 0, 1], (tag, [e["done"] for e in edges])
-    assert edges[2]["err"] == 0, (tag, "the read refused")
+    check_window(tag, txn, before, capture=("q",), moves=("q",))
     assert edges[2]["q"] == want_q, (tag, hex(edges[2]["q"]), hex(want_q))
 
 
 def held(samples, field, value):
     """A field that must not move on any sample."""
     return all(s[field] == value for s in samples)
+
+
+def check_window(tag, txn, before, capture=None, moves=()):
+    """One contract for every transaction the runner scores.
+
+    Every sample in the window - the armed IDLE cycle, the three EXEC/DONE edges and the
+    capture - must hold every output at its previous value, except the fields named in
+    `moves`, which may change only on the capture edge. `capture` names the fields that are
+    allowed to change there.
+    """
+    samples = [txn["idle"], txn["armed"], *txn["edges"]]
+    assert txn["idle"]["start"] == 0, (tag, "the idle sample was taken with start high")
+    assert txn["armed"]["start"] == 1, (tag, "the armed sample was taken with start low")
+    for field in ("q", "obj", "hp", "sp"):
+        if field in moves:
+            for sample in [txn["idle"], txn["armed"], txn["edges"][0], txn["edges"][1]]:
+                assert sample[field] == before[field], (tag, field, "moved early")
+            if capture is None or field not in capture:
+                assert txn["edges"][2][field] == before[field], (tag, field, "moved at the end")
+        else:
+            assert held(samples, field, before[field]), \
+                (tag, field, [hex(x[field]) for x in samples])
+
+
+def check_edges(tag, txn):
+    """The edge contract: silent, silent, done, with the error clear on the last edge."""
+    edges = txn["edges"]
+    assert strobes(txn["idle"]) == set(), (tag, "strobe before the request")
+    assert strobes(txn["armed"]) == set(), (tag, "strobe in the armed cycle")
+    assert [e["done"] for e in edges] == [0, 0, 1], (tag, [e["done"] for e in edges])
+    assert [e["err"] for e in edges] == [0, 0, 0], (tag, [e["err"] for e in edges])
 
 
 def check_result(txn, region, addr, want_q, before):
@@ -146,10 +182,7 @@ def check_result(txn, region, addr, want_q, before):
     assert edges[0]["q"] == before["q"] and edges[1]["q"] == before["q"], \
         ("q moved before the capture edge", hex(edges[0]["q"]), hex(before["q"]))
     assert edges[2]["q"] == want_q, (hex(edges[2]["q"]), hex(want_q))
-    # nothing but q may move, and q only on the capture edge
-    assert held([idle, txn["armed"], edges[0], edges[1]], "obj", before["obj"]), "obj moved"
-    assert held([idle, txn["armed"], edges[0], edges[1]], "hp", before["hp"]), "hp moved"
-    assert held([idle, txn["armed"], edges[0], edges[1]], "sp", before["sp"]), "sp moved"
+    check_window("result", txn, before, capture=("q",), moves=("q",))
     assert edges[2]["hp"] == before["hp"], (edges[2]["hp"], before["hp"])
     assert edges[2]["sp"] == before["sp"], (edges[2]["sp"], before["sp"])
 
@@ -187,11 +220,8 @@ def check_cons(txn, before, a, b):
     assert [e["done"] for e in edges] == [0, 0, 1], [e["done"] for e in edges]
     assert idle["err"] == before["err"] and [e["err"] for e in edges] == [0, 0, 0], \
         (idle["err"], [e["err"] for e in edges])
-    # q and sp do not move on any sample; hp moves only on the capture edge
-    assert held([idle, txn["armed"], *edges], "q", before["q"]), "CONS moved q"
-    assert held([idle, txn["armed"], *edges], "sp", before["sp"]), "CONS moved sp"
-    assert held([idle, txn["armed"], edges[0], edges[1]], "hp", before["hp"]), \
-        "hp moved before the capture"
+    check_window("cons", txn, before, capture=("hp", "obj"), moves=("hp", "obj"))
+    assert edges[2]["q"] == before["q"], "CONS moved q"
     assert edges[2]["hp"] == before["hp"] + 1
     assert edges[2]["obj"] == (O.TAG_CONS << O.TAG_SHIFT) | before["hp"]
 
@@ -249,13 +279,17 @@ def run_fixture(fx, spec, codes):
     if fx["id"] == "M2-F38":                    # a refusal first, then the success
         extra = [{"cmd": CDR, "a": O.integer(7)}]
     machine = Machine(built.image())
-    steps = list(setup) + list(extra)
+    steps = list(setup)
     # Read every row a CONS was supposed to build, on this DUT, before the fixture's own
     # transactions: a list whose rows were never written would otherwise be compared as
     # zeros, and a readback after a refusal would clear the error the next command has to
     # recover from.
     readbacks = []
-    for row in sorted(built.machine_rows):
+    for i, row in enumerate(sorted(built.machine_rows)):
+        if i:
+            # scrub q between two readbacks, or a second read whose cell equals the first
+            # result cannot be told from a read that never happened
+            steps.append({"cmd": M1.CMD_NULL, "a": O.NIL})
         readbacks.append((len(steps), row))
         steps.append({"cmd": M1.CMD_READ_HEAP, "a": row})
     steps += list(extra)
@@ -289,11 +323,20 @@ def run_fixture(fx, spec, codes):
         assert push_txn["edges"][2]["sp"] == 1, "the setup PUSH did not move sp"
         assert strobes(push_txn["edges"][0]) == {("stack", "w_en")}
     if fx["id"] == "M2-F38":
-        # the refused CDR is the first extra, after whatever setup the operand needed
-        assert out[len(setup)]["edges"][2]["err"] == codes["invalid"], \
+        # the refused CDR follows the list setup and the readback of that list
+        assert out[len(setup) + len(readbacks)]["edges"][2]["err"] == codes["invalid"], \
             "the refusal did not refuse"
+        # and the scored CAR starts from that error: recovery is what this fixture is for
+        car = out[scored]
+        assert car["idle"]["err"] == codes["invalid"], \
+            ("F38: the scored CAR does not start from the refusal", car["idle"]["err"])
+        assert car["armed"]["err"] == codes["invalid"], \
+            ("F38: the armed sample lost the error", car["armed"]["err"])
     for index, row in readbacks:
+        prior = out[index - 1]["edges"][2] if index else {"q": PRIME_Q}
         check_addressed_read(out[index], "heap", row, O.make_cell(*built.rows[row]),
+                             {"hp": prior["hp"], "sp": prior["sp"], "err": 0,
+                              "q": prior["q"], "obj": prior["obj"]},
                              f"{fx['id']} row {row}")
     if fx["id"] == "M2-F43":
         # distinct pointers, both reading the same packed cell
@@ -313,10 +356,10 @@ def run_fixture(fx, spec, codes):
 
     if fx["command"] == "CONS":
         check_cons(txn, before, word, other)
-        readback = out[scored + 1]["edges"][2]
         want = O.make_cell(word, other)
-        assert readback["q"] == want, (fx["id"], hex(readback["q"]), hex(want))
-        assert readback["err"] == 0, (fx["id"], "the readback refused")
+        after = state_of(txn["edges"])
+        check_addressed_read(out[scored + 1], "heap", built.hp, want, after,
+                             f"{fx['id']} payload")
         return fx["id"]
 
     if fx["command"] in ("ATOM", "EQ", "NULL", "CHECK"):
@@ -373,8 +416,8 @@ def run_all(spec=None, table=None):
     """Every row of the table, plus the opcode sweep and the predicates."""
     spec = spec or F.S.load()
     table = table or F.load()
-    codes = {"invalid": F.S.err_codes(spec)["invalid"],
-             "no_such": F.S.claim(spec, "M2-14")["value"]["error_code"]}
+    codes = dict(F.S.err_codes(spec))
+    codes["no_such"] = F.S.claim(spec, "M2-14")["value"]["error_code"]
     ran = []
     for fx in table["fixtures"]:
         if "unused_code" in fx:

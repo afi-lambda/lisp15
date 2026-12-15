@@ -180,11 +180,14 @@ def lane(b, top, title, sub, s, ok):
 
 def main():
     ok = run(CMD_CONS, NIL, NIL)
-    # the labels are claims about the machine: check them against the sampled state
+    no = run(CMD_CONS, CONS_RESERVED, NIL)
+    # the labels are claims about the machine: check them against the sampled state, in
+    # both lanes, and check the printed ruler against those states
     states = tuple(STATES[v["state"]] for v in ok)
     assert states == EXPECT_STATES, (states, EXPECT_STATES)
-    assert len(PHASES) == len(EXPECT_STATES)
-    no = run(CMD_CONS, CONS_RESERVED, NIL)
+    refused = tuple(STATES[v["state"]] for v in no)
+    assert refused == EXPECT_STATES, (refused, EXPECT_STATES)
+    assert tuple(name.split("  ")[0] for name in PHASES) == EXPECT_STATES, PHASES
 
     # the figure is a claim about the machine: check it before drawing
     assert ok[2]["w_en"] == 1 and ok[2]["w_addr"] == HP0, ok[2]

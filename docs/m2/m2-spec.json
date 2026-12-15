@@ -40,17 +40,7 @@
       "value": {
         "car": 16,
         "cdr": 17,
-        "cmd_width_after": 5,
-        "port_unchanged": [
-          "a",
-          "b",
-          "din",
-          "q",
-          "obj",
-          "err",
-          "hp",
-          "sp"
-        ]
+        "cmd_width_after": 5
       },
       "verified_by": [
         "M2-F01",
@@ -239,21 +229,21 @@
       "id": "M2-11",
       "kind": "synthesis",
       "statement": "M2 needs no new memory region. CAR reads heap; CDR reads heap or syms, one of the two per accepted operand. Both regions exist because M1 instantiates them, so the mapped block RAM count is unchanged - 14 DP16KD, measured on the M2 netlist, not inferred from the source.",
-      "source": "src/lisp15/m1.py regions, build/m1_netlist.v",
+      "source": "src/lisp15/m1.py regions; build/m1_netlist.v and build/m2_synth.log",
       "value": {
         "new_regions": [],
         "m1_block_rams": 14,
         "measured_delta": 0,
-        "measured_how": "DP16KD counted in build/m1.v and build/m2.v, both generated at this revision; the validator refuses a stale netlist rather than trusting a number typed here",
         "m1_blocks": 14,
         "m2_blocks": 14
       },
-      "verified_how": "DP16KD counted in build/m1_netlist.v (the mapped netlist written by tools/synth_m1.py) and in the final statistics of build/m2_synth.log (the same synth_ecp5 run that writes build/m2.v; build/m2.v itself is Yosys input, not mapped output). Both builds are produced from this revision by tools/synth_m1.py and tools/synth_m2.py with the same toolchain and the same synth_ecp5 invocation; the validator refuses a log older than src/lisp15/m1.py.",
+      "verified_how": "DP16KD counted in build/m1_netlist.v (mapped output of tools/synth_m1.py) and in the final statistics of build/m2_synth.log (the synth_ecp5 run that writes build/m2.v; build/m2.v itself is Yosys input, not mapped output). Both builds come from this revision with the same toolchain and the same synth_ecp5 invocation. Freshness is by digest: tools/synth_m2.py records a SHA-256 of every RTL source and of both wrapper scripts in build/m2_synth.inputs, and the validator compares digests and the file set before it trusts a count.",
       "verified_by": null,
       "build": {
         "m1": "python tools/synth_m1.py -> build/m1.v (Amaranth) and build/m1_netlist.v (mapped)",
         "m2": "python tools/synth_m2.py -> build/m2.v (Amaranth) and build/m2_synth.log (mapped statistics)",
-        "toolchain": "yosys synth_ecp5 -top top, same invocation for both"
+        "toolchain": "yosys synth_ecp5 -top top, same invocation for both",
+        "wrapper": "tools/synth_m2.py and tools/synth_m1.py are hashed with the RTL"
       }
     },
     {

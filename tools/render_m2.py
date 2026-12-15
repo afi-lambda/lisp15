@@ -289,8 +289,9 @@ def main(argv):
             body.append(d.text(COL_NAME + indent + 8, y + 33, label + predicate(spec, cls),
                                7.5, d.MUTED, mono=True))
         if cls == "nil":
+            rank = rule_number(spec, cls)
             body.append(d.text(COL_NAME + indent + 8, y + 33,
-                               "symbol 0, same cell as above", 7, SYMS_C))
+                               f"{rank}: symbol 0, same cell as above", 7, SYMS_C))
             body.append(d.text(COL_NAME + indent + 8, y + 42,
                                "drawn apart: its action is stated", 6.5, d.MUTED))
 
