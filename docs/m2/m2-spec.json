@@ -180,7 +180,7 @@
     {
       "id": "M2-08",
       "kind": "derived",
-      "statement": "NIL is symbol 0, so CDR of NIL is CDR of a symbol and needs no branch: it returns record 0's plist, which the boot image fixes at row 3, 0x10003. The consequence is worth stating rather than discovering: a walker that overruns (A) lands on NIL's property list instead of faulting, so CDR of the last pair of a list is not an error and not NIL.",
+      "statement": "NIL is symbol 0, so CDR of NIL is CDR of a symbol and needs no branch: it returns record 0's plist, which the boot image fixes at 0x10003. The consequence is worth stating rather than discovering: CDR of the last pair of a list is NIL, because that pair's cdr is NIL - and CDR of NIL is not NIL, because NIL is a symbol whose plist is a real list. A walker that overruns a list therefore lands on NIL's property list instead of faulting.",
       "source": "src/lisp15/boot.py record 0, docs/m1/M1-EXIT.md carried item",
       "value": {
         "cdr_of_nil": 65539,
@@ -243,7 +243,10 @@
       "value": {
         "new_regions": [],
         "m1_block_rams": 14,
-        "measured_delta": null
+        "measured_delta": 0,
+        "measured_how": "DP16KD counted in build/m1.v and build/m2.v, both generated at this revision; the validator refuses a stale netlist rather than trusting a number typed here",
+        "m1_blocks": 14,
+        "m2_blocks": 14
       },
       "verified_by": [
         "M2-F01",

@@ -87,9 +87,11 @@ def fields():
             ("idx", 8, 0, "raw")]
     names = [("reserved", 143, 133, "raw"), ("len", 132, 128, "raw")]
     names += [(f"c{n}", 8 * n + 7, 8 * n, "raw") for n in range(15, -1, -1)]
-    stack = [("kind", 89, 72, "raw"), ("tmp", 71, 54, "obj"),
-             ("args", 53, 36, "obj"), ("env", 35, 18, "obj"),
-             ("exp", 17, 0, "obj")]
+    # The machine stores 90 bits in the stack and never looks inside: the frame is
+    # whatever `din` was, and the names (kind/tmp/args/env/exp) come from the call
+    # convention the tests use, not from the RTL. Drawing them as the machine's fields
+    # would claim a layout it does not have, so the five words are drawn unnamed.
+    stack = [(f"w{n}", 18 * (4 - n) + 17, 18 * (4 - n), "raw") for n in range(5)]
 
     # car is the low half: verified against the packer, not against a comment
     assert O.make_cell(0x3FFFF, 0) == 0x3FFFF

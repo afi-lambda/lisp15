@@ -156,11 +156,28 @@ def check_actions(spec):
                 assert act["refuse"] in err_codes(spec), act
         expected = v["car_regions"] if command == "car" else v["cdr_regions"]
         assert sorted(regions) == sorted(expected), (command, regions, expected)
+        # and each class must land in the region its own tag implies, not just in the
+        # union: a swap of car and cdr between heap and syms would pass the union test
+        for cls in CLASSES:
+            act = action(spec, command, cls)
+            if "result" not in act:
+                continue
+            tag = [t["value"] for t in rule_of(spec, cls) if t["field"] == "tag"]
+            wants = "heap" if tag and tag[0] == "01" else "syms"
+            assert act["result"] == wants, (command, cls, act["result"], wants)
 
     # NIL is an instance of symbol, not a branch: the same action, the same field.
     assert action(spec, "cdr", "nil") == action(spec, "cdr", "live_symbol")
     assert action(spec, "car", "nil") == action(spec, "car", "*")
     return True
+
+
+def rule_of(spec, cls):
+    """A class's own condition, as the classifier states it."""
+    for rule in spec["classifier"]["rules"]:
+        if rule["class"] == cls:
+            return rule["all"]
+    raise KeyError(cls)
 
 
 def check_derived(spec):
@@ -254,6 +271,10 @@ def check_derived(spec):
     v11 = claim(spec, "M2-11")["value"]
     assert v11["new_regions"] == []
     assert v11["m1_block_rams"] == _m1_block_rams()
+    if v11.get("measured_delta") is not None:
+        m1, m2 = _m1_block_rams(), _m2_block_rams()
+        assert m1 == v11["m1_blocks"] and m2 == v11["m2_blocks"], (m1, m2, v11)
+        assert v11["measured_delta"] == m2 - m1, (v11["measured_delta"], m2 - m1)
 
     # M2-16: CONS exists and is the allocating write the fixtures need.
     v16 = claim(spec, "M2-16")["value"]
@@ -280,6 +301,24 @@ def check_derived(spec):
     assert ghosts["prog"] == ghosts["setq"] == "M6", "the review caught M6 missing"
     assert ghosts["quote"] == "M4", "QUOTE belongs with EVCON at M4"
     return True
+
+
+def _m2_block_rams():
+    """DP16KD instances in the M2 netlist, and the netlist has to be current."""
+    # the mapped netlist is what yosys reports in the synthesis log; the Amaranth output
+    # has no DP16KD instances until it is mapped, so counting there returns zero
+    import re
+    path = os.path.join(HERE, "..", "build", "m2_synth.log")
+    source = os.path.join(HERE, "..", "src", "lisp15", "m1.py")
+    if not os.path.exists(path):
+        raise AssertionError("build/m2_synth.log is missing: run tools/synth_m2.py")
+    assert os.path.getmtime(path) >= os.path.getmtime(source), \
+        "build/m2_synth.log is older than m1.py: regenerate it before claiming a count"
+    text = open(path).read()
+    tail = text[text.rfind("=== top ==="):]
+    found = [int(m) for m in re.findall(r"^\s+(?:DP16KD|PDPW16KD)\s+(\d+)\s*$", tail, re.M)]
+    assert found, "no block RAM count in the synthesis log"
+    return sum(found)
 
 
 def _fixtures():

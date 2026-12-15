@@ -84,10 +84,20 @@ def predicate(spec, cls):
     return ", ".join(bits)
 
 
-def refusal_code(act, fallback):
-    """The code a refusal names, so a panel can show two different refusals as two."""
-    if isinstance(act, dict) and isinstance(act.get("refuse"), int):
-        return act["refuse"]
+def refusal_code(act, fallback, names=None):
+    """The code a refusal names, so a panel can show two different refusals as two.
+
+    The spec states refusals by name (`invalid`, `no_such_command`), which is what the
+    validator checks; the panel has to resolve that name to the machine's number rather
+    than print the global default for everything.
+    """
+    if not isinstance(act, dict):
+        return fallback
+    code = act.get("refuse")
+    if isinstance(code, int):
+        return code
+    if names and code in names:
+        return names[code]
     return fallback
 
 
@@ -118,7 +128,7 @@ def pill(x, y, w, h, label, fill):
                    mono=True)]
 
 
-def cell(x, y, w, h, act, err_code):
+def cell(x, y, w, h, act, err_code, names=None):
     """One conditional action: a region read with its field, or a barred refusal."""
     b = []
     if "result" in act:
@@ -134,7 +144,7 @@ def cell(x, y, w, h, act, err_code):
     else:
         b.append(d.rect(x, y, w, h, "#fff6f6", REFUSE_C, rx=4, sw=1.1, dash="3 3"))
         b.append(d.text(x + 10, y + h / 2 + 4,
-                        f'no read \u2014 err = {refusal_code(act, err_code)}',
+                        f'no read \u2014 err = {refusal_code(act, err_code, names)}',
                         10.5, REFUSE_C, mono=True))
         cy = y + h / 2
         b.append(d.line(x + w - 62, cy, x + w - 14, cy, GHOST, 1.2, marker=False))
@@ -183,11 +193,20 @@ def main(argv):
     stats = S.check_classifier(spec)
     S.check_derived(spec)
 
+    # The panel's banner says "built in simulation". That is a claim about a run, so the
+    # run happens here: the same runner the tests use, over the same 47 fixtures. A stub
+    # with the right widths and command inventory cannot get past this line.
+    import m2_run
+
+    ran = m2_run.run_all(spec)
+    assert len(ran) == 47, len(ran)
+
     counts = stats["counts"]
     total = sum(counts.values())
     assert total == 1 << S.WORD_BITS
 
     err_code = S.err_codes(spec)["invalid"]
+    codes = S.err_codes(spec)
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "m2",
                            "m2-fixtures.json")) as f:
         n_fixtures = len(json.load(f)["fixtures"])
@@ -201,9 +220,10 @@ def main(argv):
                   "every class of 18-bit word, classified by tag, payload and "
                   "liveness, and what each of the two new commands does with it")
     body.append(d.text(40, 78,
-                       f"CDR has {len(cdr_lanes)} accepting lanes \u2014 heap, symbol, "
-                       f"and NIL as symbol 0. CAR has {len(car_lanes)}. Everything else "
-                       f"in the space of {total:,} words is refused without a strobe.",
+                       f"CDR accepts {len(cdr_lanes)} classes through two read paths - a "
+                       f"row's cdr and a record's plist - and NIL rides the second as "
+                       f"symbol 0. CAR accepts {len(car_lanes)} class through one path. "
+                       f"Everything else in {total:,} words is refused without a strobe.",
                        10, INK, weight="bold"))
 
     body.append(d.rect(1004, 22, 196, 26, "#fef3c7", "#b45309", rx=4, sw=1.1, dash="4 3"))
@@ -238,8 +258,10 @@ def main(argv):
                            sw=0.6))
         body.append(d.text(COL_BAR + 132, y + 27, f"{n:,}", 9, INK, mono=True))
 
-        body += cell(COL_CDR, y, 312, ROW_H, S.action(spec, "cdr", cls), err_code)
-        body += cell(COL_CAR, y, 312, ROW_H, S.action(spec, "car", cls), err_code)
+        body += cell(COL_CDR, y, 312, ROW_H, S.action(spec, "cdr", cls), err_code,
+                     codes)
+        body += cell(COL_CAR, y, 312, ROW_H, S.action(spec, "car", cls), err_code,
+                     codes)
 
     row_pitch = ROW_H + ROW_GAP
     # group the rows by the tag their own rule names; a class no single tag decides
@@ -261,8 +283,8 @@ def main(argv):
         height = len(rows) * row_pitch - ROW_GAP
         x = COL_TAG + 8
         if tag is None:
-            body.append(d.text(x - 4, y + height / 2 + 4, "any", 9, "#b45309",
-                               anchor="end", mono=True))
+            body.append(d.text(x - 4, y + height / 2 + 4, "01\n10\n11", 8,
+                               "#b45309", anchor="end", mono=True))
         else:
             body.append(d.line(x, y, x, y + height, "#94a3b8", 1.2, marker=False))
             body.append(d.line(x, y, x + 6, y, "#94a3b8", 1.2, marker=False))

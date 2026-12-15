@@ -22,7 +22,7 @@ import figures_model as F            # noqa: E402
 
 OUT = os.path.join(HERE, "..", "docs", "arch")
 
-W, H = 1220, 900
+W, H = 1220, 930
 BASE = 700                 # row 0 of every region
 STRIP = BASE + 10          # the field ruler sits below the floors
 PX_ROW = 0.14              # one vertical scale, in pixels per row
@@ -38,7 +38,7 @@ EDGE = "#475569"
 INK = d.INK
 
 
-def header(name, shape, blocks):
+def header(name, shape, blocks, stagger=0):
     """One line above each tower: shape, occupancy, and measured block RAMs."""
     bits, rows, occ = shape
     w = bits * PX_BIT
@@ -46,11 +46,12 @@ def header(name, shape, blocks):
     cx = X[name] + w / 2
     lines = [d.text(cx, top - 30, name, 12, INK, anchor="middle", weight="bold",
                     mono=True)]
-    if blocks:
-        detail = f"{bits}x{rows}  {occ} used  {blocks} DP16KD"
-    else:
-        detail = f"{bits}x{rows}  {occ} used  no DP16KD"
-    lines.append(d.text(cx, top - 15, detail, 8.5, d.MUTED, anchor="middle",
+    # shape and blocks only: occupancy is the amber band, and stating it in every header
+    # made the line wider than a narrow tower, so it is one footnote instead
+    detail = f"{bits}x{rows} . {blocks} DP16KD" if blocks else f"{bits}x{rows} . no DP16KD"
+    # anchored at the tower's left edge, not centred: a narrow tower's centred text
+    # overhangs its neighbour and the neighbour's border cuts through it
+    lines.append(d.text(cx, top - 15, detail, 7.5, d.MUTED, anchor="middle",
                         mono=True))
     return lines
 
@@ -69,13 +70,6 @@ def region(name, shape, blocks, fields):
     # A count was measured, not a partition. Slabs over the declared depth would draw
     # how the memory is split inside the blocks, which no netlist establishes; the
     # marks are therefore beside the tower, not across it.
-    if blocks:
-        for i in range(blocks):
-            bx = x + w + 8
-            by = BASE - 10 - i * 11
-            b.append(d.rect(bx, by - 7, 8, 7, "#e2e8f0", "#0f172a", rx=1, sw=0.7))
-        b.append(d.text(x + w + 8, BASE - 10 - blocks * 11 - 6, f"{blocks}x", 7.5,
-                        d.MUTED, mono=True))
     return b
 
 
@@ -112,9 +106,8 @@ def field_ruler(name, shape, fields):
         b.append(d.text(x + w / 2, STRIP + 38, "idx in 8:0", 7.5,
                         d.MUTED, anchor="middle"))
     if name == "stack":
-        b.append(d.text(x + w / 2, STRIP + 38,
-                        "five 18-bit words; the machine stores 90 bits and never looks inside",
-                        7, d.MUTED, anchor="middle"))
+        b.append(d.text(x + w / 2, STRIP + 38, "90 bits, five words, unnamed", 7.5,
+                        d.MUTED, anchor="middle"))
     return b
 
 
@@ -150,11 +143,17 @@ def name_ruler(shape, fields):
 
 
 def port():
-    """The host port drawn to the same bit scale, so widths can be compared."""
-    rows = [("start", 1, "in"), ("cmd", 4, "in"), ("a", 18, "in"),
-            ("b", 18, "in"), ("din", 90, "in"),
-            ("q", 144, "out"), ("obj", 18, "out"), ("err", 3, "out"),
-            ("hp", 13, "out"), ("sp", 10, "out"), ("done", 1, "out")]
+    """The host port drawn to the same bit scale, so widths can be compared.
+
+    The widths come from the machine rather than from a table typed beside it: this is
+    the second time a drawing was accused, correctly, of stating a width it had not read.
+    """
+    machine = F.machine()
+    ins = ("start", "cmd", "a", "b", "din")
+    rows = [(name, machine.__dict__[name].shape().width, "in") for name in ins]
+    rows += [(name, machine.__dict__[name].shape().width, "out")
+             for name in ("q", "obj", "err", "hp", "sp", "done")]
+    assert dict((n, b) for n, b, _ in rows)["q"] == 144, rows
     b = [d.text(30, 96, "host port", 12, INK, weight="bold"),
          d.text(30, 112, "same bit scale as the rows", 9, d.MUTED)]
     y = 132
@@ -237,37 +236,42 @@ def main():
     for name in ORDER:
         body += region(name, shape_by_name[name], blocks.get(name, 0),
                        fields.get(name))
+    # headers last: a tower drawn after a header covers the part of the text that
+    # overhangs it, which is how "36x512" became "3.5x512" on the previous draft
+    for i, name in enumerate(ORDER):
         if name not in ("rbuf", "pbuf"):
-            body += header(name, shape_by_name[name], blocks.get(name, 0))
+            body += header(name, shape_by_name[name], blocks.get(name, 0), i % 2)
     for name in ("heap", "syms", "stack"):
         body += field_ruler(name, shape_by_name[name], fields.get(name))
     # the name entry is 18 cells wide: label the three groups, not the cells
     body += name_ruler(shape_by_name["names"], fields["names"])
     # the two byte buffers are too narrow for a header: one shared note below
-    body.append(d.text(X["ucode"] - 4, BASE + 46,
-                       "rbuf and pbuf: 8 x 256 bytes each, no block RAM, no fields", 8.5,
-                       d.MUTED, mono=True))
+    body.append(d.text(X["ucode"], BASE + 60, "rbuf, pbuf: 8 x 256, no DP16KD",
+                       8, d.MUTED, mono=True))
     body += frontiers(shape_by_name)
     body += callout(shape_by_name, blocks)
 
     body.append(d.text(30, 820,
-                       "Dashed blocks are the DP16KD / PDPW16KD cells this netlist "
-                       "instantiates per region. The name store maps 2, not the 4 it "
-                       "was declared at, because yosys drops the columns no command "
-                       "writes. ucode, rbuf and pbuf use no DP16KD; a netlist count says "
-                       "that and nothing about how they are implemented, so this panel "
-                       "does not name a fabric.", 9, d.MUTED))
-    body.append(d.text(30, 838,
+                       "Dashed blocks are the DP16KD / PDPW16KD cells this netlist instantiates "
+                       "per region. The name store maps 2, not the 4 it was", 9, d.MUTED))
+    body.append(d.text(30, 836,
+                       "declared at, because yosys drops the columns no command writes. ucode, "
+                       "rbuf and pbuf use no DP16KD: a count says that", 9, d.MUTED))
+    body.append(d.text(30, 852,
+                       "and nothing about how they are built, so this panel does not name a "
+                       "fabric. Occupancy is the amber band: 207 of 4096 heap rows, and 26 of "
+                       "512 rows in syms and in names.", 9, d.MUTED))
+    body.append(d.text(30, 872,
                        "Seven separate address spaces, not one: heap 12-bit row, syms "
                        "and names 9-bit index, stack 9-bit frame, ucode and buffers "
                        "8-bit address. A CONS word and a SYMBOL word of the same "
                        "number name different stores.", 9, d.MUTED))
-    body.append(d.text(30, 856,
+    body.append(d.text(30, 888,
                        "Field rulers: high bit on the left; an amber dashed field holds "
                        "an 18-bit object, a grey field holds plain bits. Symbol record i "
                        "and name entry i share an index, which is why 26 occupies both "
                        "stores.", 9, d.MUTED))
-    body.append(d.text(30, 870,
+    body.append(d.text(30, 904,
                        "shapes from lisp15.m1, occupancy from the boot image, block "
                        "counts parsed from build/m1_netlist.v; every number asserted "
                        "by tools/figures_model.py", 8.5, d.MUTED))

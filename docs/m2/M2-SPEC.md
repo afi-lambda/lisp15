@@ -175,9 +175,11 @@ encoding breaks the suite rather than the drawing. When M2 RTL exists, each
 built" and start saying what it measured.
 
 **Status now.** `status` is `implemented-in-simulation`. The two commands exist as
-`lisp15.m1.M2` and 47 fixtures run against them in `tests/test_m2.py`. M2 synthesises to
-589 LUT4 / 269 FF / 14 DP16KD, so the two commands cost 43 LUTs, one register for the
-widened port, and no new block RAM.
+`lisp15.m1.M2`, and `tools/m2_run.py` runs all 47 fixtures on the machine — the tests call
+that runner, and the panel calls it before it is allowed to say "simulated". M2
+synthesises to 567 LUT4 / 269 FF / 14 DP16KD, so the two commands cost 21 LUTs, one
+register for the widened port, and no new block RAM; the delta is asserted against the
+two netlists by the validator, which refuses a stale one.
 
 "Frozen" is checked rather than claimed. Equal resource totals are not evidence that two
 netlists are the same, so `tools/check_m1_frozen.py` emits M1 from `origin/main` and from

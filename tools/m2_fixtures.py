@@ -106,19 +106,47 @@ class Built:
         if kind == "made_row":
             return self.cons(int(spec["car"], 16), int(spec["cdr"], 16))
         if kind == "made_row_at":
-            # a row above the boot image, so the heap must be long enough to hold it and
-            # every row below it has to exist for the memory to be addressed at all
+            # A row above the boot image: the payload goes at exactly the row the recipe
+            # names, and every row below it exists so the memory can be addressed there.
+            # Using cons() here was a bug: it padded to `row` and then allocated at
+            # row + 1, so the model expected one address and the machine read another.
             row = spec["row"]
-            while len(self.rows) + self.img.hp <= row:
+            assert row >= self.hp, "made_row_at must not overwrite an allocated row"
+            while self.hp < row:
                 self.rows[self.hp] = (O.NIL, O.NIL)
                 self.hp += 1
-            return self.cons(int(spec["car"], 16), int(spec["cdr"], 16))
+            self.rows[row] = (int(spec["car"], 16), int(spec["cdr"], 16))
+            self.hp = row + 1
+            return O.cons(row)
         if kind == "made_record":
             index = spec["index"]
             self.made_records[index] = (self.img.records[index] & ~(0x3FFFF << 9)) | \
                 (int(spec["plist"], 16) << 9)
             return O.symbol(index)
         raise KeyError(kind)
+
+
+    def image(self):
+        """The boot image the machine should be given, with this model's rows in it."""
+        img = boot_image()
+        while len(img.heap) < self.hp:
+            img.heap.append(0)
+        for row, (car, cdr) in self.rows.items():
+            img.heap[row] = self.O.make_cell(car, cdr) if row >= len(img.heap) or \
+                img.heap[row] == 0 else img.heap[row]
+        for row, (car, cdr) in self.rows.items():
+            if row >= img.hp:
+                img.heap[row] = self.O.make_cell(car, cdr)
+        for index, record in self.made_records.items():
+            img.records[index] = record
+        img.hp = self.hp
+        self.img = img
+        return img
+
+
+def boot_image():
+    from lisp15 import boot
+    return boot.build_boot()
 
 
 def classify_with_hp(spec, word, hp):

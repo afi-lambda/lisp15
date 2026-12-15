@@ -50,12 +50,12 @@ Synthesis
 
 Current M1: 546 LUT4, 268 FF, 14 EB, 1004 cells, and `tools/check_m1_frozen.py`
 proves the M1 netlist still matches `origin/main` line for line once Amaranth's source
-annotations are stripped. M2 adds CAR and CDR on a five-bit
-port: 589 LUT4, 269 FF, the same 14 EB, 1055 cells — 43 LUTs and one register for two
-decode cases and one field select per command. Heap 8 and stack 3 match the
-M0-R2 table; the name store maps to 2 rather than 4 because yosys strips the
-columns no command ever writes, and the microcode and buffers are LUTRAM. That
-projection is what the M10 readback gate exists to check.
+annotations are stripped. M2 adds CAR and CDR on a five-bit port: 567 LUT4, 269 FF,
+the same 14 EB, 990 cells — 21 LUTs and one register over M1 for two decode cases and
+one field select per command. Heap 8 and stack 3 match the M0-R2 table; the name store
+maps to 2 rather than 4 because yosys strips the columns no command ever writes, and
+the microcode and buffers use no DP16KD, which is a count and not a claim about how they
+are built. That projection is what the M10 readback gate exists to check.
 
 Figures
 
@@ -77,8 +77,8 @@ instantiates), the word plane (all 262144 object words coloured by CHECK and
 DEREF, where exactly one cell changes when the heap top moves), the boot image
 (207 rows as 26 owned blocks, the 26 links that travel, and CAR expanded end to
 end), one command in three clocks, all sixteen codes as footprints, the legality
-table as its appendix, the two-command trace, and — for the milestone that is not
-built — the M2 dispatch panel, which says so on its face. Everything in them comes from
+table as its appendix, the two-command trace, and the M2 dispatch panel, which says on
+its face that M2 has been simulated and not put on a board. Everything in them comes from
 `tools/figures_model.py`, which asserts it against the module, the boot image
 and the mapped netlist before drawing.
 

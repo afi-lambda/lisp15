@@ -96,7 +96,7 @@ def arcs(data):
     b.append(d.text(X0, STRIP_Y - 96, "the 26 links that travel: each PLIST cell's "
                                       "car points back to its own name list", 10,
                     "#b45309"))
-    b.append(d.text(X0, STRIP_Y - 82, "every cdr in the image points at the next "
+    b.append(d.text(X0, STRIP_Y - 82, "every cdr but the last of each list points at the next "
                                       "row, which is what one bump pointer leaves "
                                       "behind", 9, d.MUTED))
     return b

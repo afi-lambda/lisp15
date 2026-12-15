@@ -120,7 +120,9 @@ def test_floorplan_prints_derived_numbers():
         if name in ("rbuf", "pbuf"):
             continue
         assert f"{bits}x{rows}" in text, name          # shape, from the module
-        assert f"{occ} used" in text, name              # occupancy, from boot
+    # occupancy is one footnote for the regions that have any, not a header per region:
+    # a per-region header was wider than a narrow tower and collided with its neighbour
+    assert "207 of 4096 heap rows" in text and "26 of 512" in text
     blocks = F.measured_blocks()
     if blocks:
         for name, count in blocks.items():

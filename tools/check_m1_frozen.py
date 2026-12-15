@@ -23,7 +23,9 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-ANNOTATION = re.compile(r"\(\*.*?\*\)", re.S)
+# Only the source location is dropped: `init`, `keep` and synthesis attributes are
+# part of what the netlist says, and stripping them would let a real change through.
+ANNOTATION = re.compile(r'\s*\(\*\s*src\s*=\s*"[^"]*"\s*\*\)', re.S)
 
 
 def emit(tree, out):
@@ -51,10 +53,9 @@ def emit(tree, out):
 
 
 def structure(text):
-    """The netlist without Amaranth's source annotations, one line per declaration."""
-    stripped = ANNOTATION.sub("(*)", text)
-    return [line.rstrip() for line in stripped.splitlines()
-            if line.strip() not in ("(*)", "")]
+    """The netlist without Amaranth's source locations, one line per declaration."""
+    return [line.rstrip() for line in ANNOTATION.sub("", text).splitlines()
+            if line.strip()]
 
 
 def main(argv):

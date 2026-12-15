@@ -37,7 +37,7 @@ and the port list, which is now a row of the floor plan rather than a box.
 | id | must be visible | where | evidence |
 |----|-----------------|-------|----------|
 | O1 | command port signals and widths | floorplan, drawn to the bit scale | `figures_model.regions` reads every width and depth from the machine; the field boundaries are stated and then asserted against the packers on every boot row |
-| O2 | region shapes and mapped block RAM counts | floorplan | `figures_model.measured_blocks` parses `build/m1_netlist.v` (heap 8, stack 3, names 2, syms 1, ucode and buffers in LUTRAM) |
+| O2 | region shapes and mapped block RAM counts | floorplan | `figures_model.measured_blocks` parses `build/m1_netlist.v` (heap 8, stack 3, names 2, syms 1; ucode and buffers use no DP16KD, which is a count and not a claim about how they are implemented) |
 | O3 | object encoding, and that validity is not liveness | wordplane, legality | `test_obj_01_check_and_deref_are_different`, `test_obj_04_reserved_classes`, `test_figures.py::test_plane_rule_is_the_rtl_rule` |
 | O4 | the cons row, car and cdr in two 18-bit halves, car low | floorplan field ruler | `test_cell_layout`, and `figures_model.fields` checks `make_cell` |
 | O5 | symbol record fields, index low | floorplan field ruler | `test_T_record_literal`, `figures_model.fields` decodes every boot record |

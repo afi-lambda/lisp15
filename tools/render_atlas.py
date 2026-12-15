@@ -155,9 +155,11 @@ def main():
                        "command showing nothing raised nothing in any of them.", 9,
                        d.MUTED))
     body.append(d.text(40, 806,
-                       "The predicate's INVALID is the only error a command that "
-                       "reads no memory can produce; HEAP FULL belongs to CONS alone "
-                       "and the two stack errors to PUSH and POP alone.", 9, d.MUTED))
+                       "The predicate's INVALID is the only error it can produce, and "
+                       "the same is true of NOP, which neither reads nor writes; the "
+                       "write-only commands have their own: HEAP FULL belongs to CONS "
+                       "alone and the two stack errors to PUSH and POP alone.", 9,
+                       d.MUTED))
     body.append(d.text(40, 834,
                        "measured by tools/figures_model.command_sweep in the Amaranth "
                        "simulator: strobes sampled in EXEC, captures and pointer moves "

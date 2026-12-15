@@ -61,7 +61,7 @@ def row_of(word, what, ok, live):
         shows = "well formed and live, but an immediate: no pointer to follow"
     else:
         shows = "well formed, nothing to follow"
-    return word, what, ok, live, next_live, shows
+    return word, what, ok, live, next_live, shows, follows
 
 
 def dot(b, x, y, ok):
@@ -73,6 +73,7 @@ def dot(b, x, y, ok):
 
 def main():
     rows = [row_of(w, what, ok, live) for w, what, ok, live in F.witnesses()]
+    # rows: (word, what, ok, live, next_live, shows, follows)
 
     # the table is a claim about the module
     boundary = [r for r in rows if r[0] == INTERESTING]
@@ -80,7 +81,7 @@ def main():
     assert boundary[0][2] and not boundary[0][3] and boundary[0][4], boundary[0]
     assert any(r[2] and not r[3] and not r[4] and "FUNCTION" in r[1] for r in rows), \
         "a function must be shown well formed and never dereferenceable"
-    for word, what, ok, live, next_live, _ in rows:
+    for word, what, ok, live, next_live, _, _f in rows:
         assert live <= ok and next_live <= ok, f"{what}: live implies well formed"
 
     row_h, top = 32, 150
@@ -96,15 +97,18 @@ def main():
         b.append(d.text(x, 130, name, 11, d.MUTED, weight="bold"))
     b.append(d.line(40, 140, 1180, 140, "#94a3b8", 1, marker=False))
 
-    for i, (word, what, ok, live, next_live, shows) in enumerate(rows):
+    for i, (word, what, ok, live, next_live, shows, follows) in enumerate(rows):
         y = top + i * row_h
         if i % 2 == 0:
             b.append(d.rect(34, y - 16, 1150, row_h - 2, "#f8fafc", "none", rx=3))
         b.append(d.text(40, y, f"0x{word:05X}", 11, d.INK, mono=True))
         b.append(d.text(150, y, what, 11, d.INK, mono=True))
+        # DEREF needs CHECK to pass and a pointer to follow, so the two DEREF columns
+        # are dereferenceability at this heap top and at the next one - not liveness
+        follows_next = follows and next_live
         dot(b, 490, y, ok)
-        dot(b, 600, y, live)
-        dot(b, 730, y, next_live)
+        dot(b, 600, y, follows)
+        dot(b, 730, y, follows_next)
         b.append(d.text(810, y, shows, 9,
                         RED if word == INTERESTING else d.MUTED))
 
