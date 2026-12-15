@@ -56,3 +56,36 @@ def test_m2_fixture_table():
     """
     ran = R.run_all()
     assert len(ran) == 47 and len(set(ran)) == 47, (len(ran), len(set(ran)))
+
+
+def test_the_checkers_bite():
+    """M2-F03 - the edge checkers fail on the defects they exist to catch
+    Claims: a synthetic strobe in the armed IDLE sample and an early hp move each make the transaction check fail, so the assertions are live rather than vacuous
+    """
+    import copy
+
+    img = boot.build_boot()
+    ok = R.Machine(img).run([{"cmd": M1.CMD_READ_HEAP, "a": 0,
+                              "q": R.PRIME_Q, "obj": R.PRIME_OBJ}])[0]
+    before = {"hp": img.hp, "sp": 0, "err": 0, "q": R.PRIME_Q, "obj": R.PRIME_OBJ}
+    R.check_result(ok, "heap", 0, boot.build_boot().heap[0], before)
+
+    # a strobe in the armed sample: the check the fifth review asked for
+    bad = copy.deepcopy(ok)
+    bad["armed"]["stack"]["r_en"] = 1
+    try:
+        R.check_result(bad, "heap", 0, boot.build_boot().heap[0], before)
+    except AssertionError as e:
+        assert "armed" in str(e) or "assert" in str(e)
+    else:
+        raise AssertionError("a strobe in the armed sample was accepted")
+
+    # a pointer that moves one sample early
+    bad = copy.deepcopy(ok)
+    bad["edges"][0]["hp"] = 999
+    try:
+        R.check_result(bad, "heap", 0, boot.build_boot().heap[0], before)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("an early hp move was accepted")
