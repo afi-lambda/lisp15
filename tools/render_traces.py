@@ -179,30 +179,32 @@ def lane(b, top, title, sub, s):
     b.append(d.text(40, top, title, 13, INK, weight="bold"))
     b.append(d.text(40, top + 18, sub, 10, d.MUTED, mono=True))
 
-    marker_bottom = top + 40 + 7 * ROW - 4
+    shade_top, rows_top = top + 40, top + 72
+    last_row = rows_top + 6 * ROW
+    marker_bottom, label_y = last_row + 12, last_row + 24
     strobe_at = strobe_periods(s)
     # the shade goes down first, so the strobe and its address stay visible, and it
     # covers exactly the periods whose sample reads w_en high
     for i in strobe_at:
-        b.append(d.rect(X0 + i * STEP, top + 40, STEP, 7 * ROW + 4, "#fff7ed", "none",
-                        rx=0))
+        b.append(d.rect(X0 + i * STEP, shade_top, STEP, marker_bottom - shade_top,
+                        "#fff7ed", "none", rx=0))
     ex = EXPECT_STATES.index("EXEC")
     centre = X0 + (strobe_at[0] if strobe_at else ex) * STEP + STEP / 2
     b.append(d.text(centre, top + 34, strobe_text(s), 9,
                     ORANGE if strobe_at else GREY, anchor="middle", mono=True))
 
     cap = done_edge(s)
-    b.append(d.line(X0 + cap * STEP, top + 40, X0 + cap * STEP, marker_bottom,
+    b.append(d.line(X0 + cap * STEP, shade_top, X0 + cap * STEP, marker_bottom,
                     "#0f172a", 1.1, "3 3", marker=False))
-    b.append(d.text(X0 + cap * STEP + 6, top + 282, "capture edge", 9, INK, mono=True))
-    b.append(d.text(X0 + cap * STEP + 6, top + 296, completion(s), 9,
+    b.append(d.text(X0 + cap * STEP + 6, label_y, "capture edge", 9, INK, mono=True))
+    b.append(d.text(X0 + cap * STEP + 6, label_y + 14, completion(s), 9,
                     INK if strobe_at else d.MUTED))
 
     at = err_edge(s)
     if at is not None:
-        b.append(d.line(X0 + at * STEP, top + 40, X0 + at * STEP, marker_bottom,
+        b.append(d.line(X0 + at * STEP, shade_top, X0 + at * STEP, marker_bottom,
                         "#b91c1c", 1.1, "3 3", marker=False))
-        b.append(d.text(X0 + at * STEP - 6, top + 282, "err latched here", 9,
+        b.append(d.text(X0 + at * STEP - 6, label_y, "err latched here", 9,
                         "#b91c1c", anchor="end", mono=True))
 
     rows = [
@@ -215,7 +217,7 @@ def lane(b, top, title, sub, s):
         ("done", "digital", [v["done"] for v in s]),
     ]
 
-    y = top + 62
+    y = rows_top
     for name, kind, values in rows:
         colour = INK
         if name == "heap.w_en":
@@ -269,7 +271,7 @@ def main():
     assert PHASES[4].split("  ")[1] == "done rises"
     assert ok[4]["done"] == 1 and no[4]["done"] == 1
 
-    W, H = 1220, 884
+    W, H = 1220, 900
     b = d.head(W, H, "CONS twice, one clock at a time",
                "levels and bus values sampled at each edge; every marker sits on the "
                "period its own samples name")
@@ -287,17 +289,17 @@ def main():
 
     lane(b, 130, "CONS  NIL, NIL", "0x20000, 0x20000   \u2192   obj 0x100CF, hp 207 "
                                    "\u2192 208", ok[:6])
-    b.append(d.line(40, 444, 1180, 444, "#cbd5e1", 1, marker=False))
-    lane(b, 470, "CONS  0x1F0CF, NIL", "reserved bits set in a cons word   \u2192   "
+    b.append(d.line(40, 458, 1180, 458, "#cbd5e1", 1, marker=False))
+    lane(b, 480, "CONS  0x1F0CF, NIL", "reserved bits set in a cons word   \u2192   "
                                        "err 4, nothing written, nothing captured",
          no[:6])
 
-    b.append(d.text(40, 806, "Read across: start, w_en and done line up; on the "
+    b.append(d.text(40, 820, "Read across: start, w_en and done line up; on the "
                              "refused lane no period is shaded, obj stays blank and "
                              "hp never changes.", 11, INK))
-    b.append(d.text(40, 826, "err rises one edge before done, so a host that waits "
+    b.append(d.text(40, 840, "err rises one edge before done, so a host that waits "
                              "for done always reads a settled error.", 11, INK))
-    b.append(d.text(40, 848, "the periods are " + ", ".join(EXPECT_STATES) +
+    b.append(d.text(40, 862, "the periods are " + ", ".join(EXPECT_STATES) +
                              " as sampled from the machine's own state in both lanes: err "
                              "is settled on the edge that leaves EXEC, and the request "
                              "completes on the edge that leaves DONE. The shading, the two "
@@ -305,7 +307,7 @@ def main():
                              "the sample that shows the event; the shared ruler names only "
                              "what both lanes do, so the capture is named per lane.", 9,
                     d.MUTED))
-    b.append(d.text(40, 868, "amaranth simulator output; the script asserts every value "
+    b.append(d.text(40, 882, "amaranth simulator output; the script asserts every value "
                              "drawn here, and every marker index against the samples",
                     9, d.MUTED))
 
