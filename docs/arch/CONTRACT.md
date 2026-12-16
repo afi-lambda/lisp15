@@ -5,7 +5,9 @@ it, which prevents drift, but derivation proves nothing about completeness: a
 figure generated from the code cannot tell you a behaviour is missing from the
 drawing, only that the drawing matches the code.
 
-The set is a sequence of seven, not an inventory of seven. Each owns one coordinate
+The set is a sequence of eight, not an inventory of eight. The first seven
+teach M1, which is built and on a board; the eighth documents M2, which is implemented and
+simulated but has no bitstream. Each owns one coordinate
 system or one moment, and the reader walks them in order:
 
 - **floorplan** — one scale for every region: rows vertical, bits horizontal,
@@ -21,6 +23,9 @@ system or one moment, and the reader walks them in order:
   strobes, what it captures, what it can raise;
 - **legality** — the appendix to the plane: sixteen witness words in rows you
   can quote;
+- **M2 dispatch** — the operand space of M2, every class of 18-bit word and what
+  each of the two new commands does with it, marked as a specification rather than
+  an observation;
 - **traces** — a successful and a refused command on the same clock ruler,
   because "what did the refusal leave untouched" is invisible in a state graph.
 
@@ -41,8 +46,9 @@ and the port list, which is now a row of the floor plan rather than a box.
 | O7 | frame is five 18-bit words | floorplan field ruler | `test_stk_01_frame_round_trip` |
 | O8 | the three clocks: latch, execute, capture, and why a read needs the third | command panel, traces | `test_heap_05_first`, `test_figures.py::test_command_panel_claims`, `tools/gate_sim.sh` |
 | O9 | every opcode and its architectural effect | command atlas, command table (text) | a fixture per command or a written gap, listed by the checker; `test_figures.py::test_command_sweep_claims`, `test_figures.py::test_the_command_table_is_the_machines_behaviour` |
-| O10 | which error wins, and that a refusal changes no result and moves no pointer | command panel, traces, command table | `test_cons_rejects_invalid_operands`, `test_cons_issues_no_read_strobe`, `test_heap_04_exhaustion`, `test_stk_02_overflow`; a refusal is not a silent clock - an empty POP raises `STACK_EMPTY`, leaves `q` and `sp` alone, and still asserts `stack.r_en` at address 511, the low nine bits of `sp-1` wrapping - not a frame that exists |
+| O10 | which error wins, and that a refusal changes no result and moves no pointer | command panel, traces, command table | `test_cons_rejects_invalid_operands`, `test_cons_issues_no_read_strobe`, `test_heap_04_exhaustion`, `test_stk_02_overflow`; a refusal is not a silent clock - an empty POP raises `STACK_EMPTY`, leaves `q` and `sp` alone, and still asserts `stack.r_en` at address 511, the low nine bits of `sp-1` wrapping |
 | O11 | boot image composition and size, and how a symbol reaches its name | boot image panel, `M1-EXIT.md`, floorplan occupancy | `test_boot_counts`, `test_boot_matches_golden`, `figures_model.boot_rows`, `test_figures.py::test_boot_image_claims` |
+| O13 | what M2 adds, class by class, and that it is simulated and not on a board | M2 dispatch, `docs/m2/M2-SPEC.md` | `tools/m2_spec.py --check`, `tools/m2_run.py` over the fixture table, `tests/test_m2_spec.py` |
 | O12 | which words are objects, and which of those may be dereferenced | wordplane (whole domain), legality (witnesses) | `test_obj_01_check_and_deref_are_different`, `figures_model.plane_claims`, `test_figures.py::test_plane_rule_is_the_rtl_rule` |
 
 ## Deliberately not drawn
@@ -82,6 +88,7 @@ makes the check fail.
     .venv/bin/python tools/render_atlas.py        # sweeps all sixteen codes
     .venv/bin/python tools/render_legality.py     # the same rows, as a table
     .venv/bin/python tools/render_traces.py       # simulates before drawing
+    .venv/bin/python tools/render_m2.py           # specification, not observation
     .venv/bin/python tools/check_figure_contract.py
 
 The last command exits non-zero if a command has no row in the table, no

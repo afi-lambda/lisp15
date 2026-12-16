@@ -3,7 +3,7 @@
 `CONTRACT.md` states what these figures must show, which check backs each
 obligation, and what is deliberately left to the code.
 
-Seven figures, drawn as a sequence rather than as an inventory. Two of them each
+Eight figures, drawn as a sequence rather than as an inventory. Two of them each
 own one coordinate system; the other two are the table and the timing strip that
 go with them. Everything that used to be a picture of a table — the command
 table, the boot image contents, the port list — is generated text, produced by
@@ -18,6 +18,7 @@ table, the boot image contents, the port list — is generated text, produced by
 | `m1-commands.svg` | all sixteen codes at once: which region each strobes, what it captures, what it raises | `tools/render_atlas.py` |
 | `m1-legality.svg` | the same verdicts as sixteen rows you can quote | `tools/render_legality.py` |
 | `m1-traces.svg` | a successful and a refused command on the same clock ruler | `tools/render_traces.py` |
+| `m2-dispatch.svg` | M2: the operand space and what CAR and CDR do with each class, built in simulation and not yet on the board | `tools/render_m2.py` |
 
 Read them in that order. The floor plan gives the reader somewhere to put a
 fact; the word plane says which words may name something in it; the boot figure
@@ -37,7 +38,7 @@ before any figure can use them:
   `make_cell` must put car in 17:0, `boot.symbol_record` must match every boot
   record, and every name entry must decode back to the symbol it belongs to;
 - the word plane calls `objects.check` over all 262144 words at two heap tops, and
-  `objects.is_live` on the well formed words that are not immediates — an immediate
+  `objects.is_live` on the well formed words that are not immediates - an immediate
   is a value, so liveness adds nothing and is not asked. The script refuses to draw
   unless the four totals are the expected ones and exactly one word changes verdict;
 - the boot figure decodes the image itself: block boundaries must tile 0..206, every
@@ -50,13 +51,22 @@ before any figure can use them:
   write only their own region, that DEREF reads both pointer regions and that NOP
   touches nothing.
 
+`tools/render_m2.py` is the one figure whose banner is a claim about the world: it
+takes the head-line from the spec's own `status`, so it said "specified, not built"
+while M2 was only a spec and says "built in simulation, not on the board" now. It runs
+`tools/m2_spec.py`'s checks first and refuses to draw if a derived claim stops
+holding, it takes every class, count, predicate and action from
+`docs/m2/m2-spec.json`, and a spec that claims implementation the module does not have
+fails its own validator. Its test forbids the words the spec refuses to claim: no
+QUOTE cell, no resource number, no one-edge timing, no named role for the record's
+unused bits.
+
 `tools/render_command.py` and `tools/render_traces.py` sample the simulator
 themselves - their values do not come through `figures_model` - and assert what they
 sample: the strobe and its address in EXEC, the captured object, the heap top on both
 lanes, the absent write on the refused lane, the error still standing at the completion
-edge, and the read's one-clock latency. Their captions are written by hand; the ones that
-make a checkable claim are checked in `tests/test_figures.py` against the SVG.
-
+edge, and the read's one-clock latency. Their captions are written by hand; the ones
+that make a checkable claim are checked in `tests/test_figures.py` against the SVG.
 `tests/test_figures.py` closes the last gap: it runs CHECK and DEREF on the
 machine for all sixteen witness words and requires the RTL's answers to match the
 colours in the plane, so the plane is checked against the module and not only
@@ -66,7 +76,7 @@ word with bit 15 set, and the FSM's own state names in the trace.
 
 `tools/check_figure_contract.py` checks the part no generator can: every command
 has a row in the text table, every row names a real command, every error code has
-a name, every command has a fixture or a recorded reason, and all seven figures
+a name, every command has a fixture or a recorded reason, and all eight figures
 exist and parse.
 
 Regenerate with:
@@ -79,5 +89,6 @@ Regenerate with:
     .venv/bin/python tools/render_atlas.py
     .venv/bin/python tools/render_legality.py
     .venv/bin/python tools/render_traces.py
+    .venv/bin/python tools/render_m2.py           # runs the M2 spec's validator first
     .venv/bin/python tools/check_figure_contract.py
     .venv/bin/python -m pytest tests/test_figures.py

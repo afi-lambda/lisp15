@@ -313,6 +313,18 @@ def test_the_command_table_is_the_machines_behaviour():
         # omits an error it can
         assert sweep[name]["errors"] == listed, (name, "errors", sweep[name]["errors"], listed)
 
+    # the table prints the module's own names: it used to slice four characters off every
+    # name as if they all carried a CMD_ prefix, so NOP printed blank and READ_HEAP
+    # printed "_HEAP" while the gate still reported the table complete
+    import contextlib
+    import io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        C.main()
+    printed = buf.getvalue()
+    for _code, name in F.commands():
+        assert f"  {name} " in printed, ("the table did not print this name", name)
+
     # a read of the stack reads the row it is handed; the frame on top is POP's business
     read = probe(CMD_READ_STACK, a=5, sp=0)
     assert read["stack_r_en"] == 1 and read["stack_r_addr"] == 5, read

@@ -48,7 +48,8 @@ COMMANDS = {
     15: ("heap, syms", "reads what a points at", "the row or the record", "INVALID"),
 }
 
-ERRORS = {0: "OK", 1: "HEAP_FULL", 2: "STACK_FULL", 3: "STACK_EMPTY", 4: "INVALID"}
+ERRORS = {0: "OK", 1: "HEAP_FULL", 2: "STACK_FULL", 3: "STACK_EMPTY", 4: "INVALID",
+          5: "NO_SUCH_COMMAND"}
 
 # Which fixture is supposed to exercise which command. Declared here so a
 # command with no fixture is visible rather than assumed.
@@ -83,8 +84,13 @@ FIGURES = ("m1-floorplan.svg", "m1-wordplane.svg", "m1-bootimage.svg",
 
 
 def commands():
-    return sorted((v, k) for k, v in vars(m1).items()
-                  if k.startswith("CMD_") and isinstance(v, int))
+    """M1's sixteen, from the module's own table.
+
+    On a tree that also carries M2 this must not grow: `m1-commands.svg` is the M1 atlas and
+    its test refuses the M2 names, so the contract is asked about M1_COMMANDS explicitly
+    rather than about every CMD_* constant in the file.
+    """
+    return sorted((code, name) for name, code in m1.M1_COMMANDS)
 
 
 def main():
@@ -95,7 +101,10 @@ def main():
           f"{'capture':<26} {'error':<18} tested by")
     print("-" * 128)
     for code, const in commands():
-        name = const[4:]
+        # M1_COMMANDS names have no CMD_ prefix; slicing four characters off turned NOP
+        # into an empty string and READ_HEAP into "_HEAP" while the gate still said
+        # "complete"
+        name = const
         if code not in COMMANDS:
             problems.append(f"command {name} ({code}) has no row in this table")
             continue

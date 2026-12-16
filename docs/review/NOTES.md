@@ -463,6 +463,29 @@ asserted, or evaluated through `check` and `is_live`. The lesson recorded for
 later milestones: for this reader, derive a waveform or a table before deriving
 a plot.
 
+## M2, first red
+
+### 2026-12-14 — M2-F01, `test_f01_car_of_a_built_list`
+
+Written from `docs/m2/M2-FIXTURES.md` after that table was reviewed
+(`SYNTHESIS-m2-fixtures.md`). The harness builds `(NUMBERP GREATERP PLUS)` through the
+command port with CONS, reads all three rows back through READ_HEAP and compares them
+with `objects.make_cell` before scoring anything, then drives CAR = 16.
+
+The setup passes. The fixture fails on its first assertion:
+
+    >       assert car[0]["heap_r"] == 1, "CAR must assert the heap read strobe in EXEC"
+    E       AssertionError: CAR must assert the heap read strobe in EXEC
+
+Reason: **no strobe, not implemented**. The machine on `master` has sixteen commands
+and a four-bit `cmd` port, so code 16 is truncated to 0 and the transaction is a NOP:
+`done` still rises on the third edge, `err` stays 0, and no region is read.
+
+Not a harness fault, which is why it counts: the test builds, drives and reads back
+correctly, and fails on the assertion that describes M2's first claim. The earlier
+draft of this test failed on `RuntimeError: Cannot add a clock to a running
+simulation` because it created a simulator per transaction; that was fixed before the
+failure above was taken, per `docs/TDD.md` step 2.
 ## Round eight, on #5 alone
 
 The eighth review read the branch at `df3a087` and said DO NOT MERGE: the trace
@@ -818,3 +841,158 @@ Still not reached by the sweep, and left as known gaps: which tower a floor-plan
 belongs to, the word plane's legend-to-colour mapping and the boundary cell itself, which
 region a command's atlas footprint points at, and where the boot image's drawn CAR link
 lands. Those need geometry-to-model bindings per panel, not one more string mutation.
+
+
+## M2 rereview seven - the four blockers, closed (2026-12-16)
+
+The seventh rereview of the branch (gpt-6.2-sol, high) returned DO NOT MERGE with four
+numbered blockers. What was done, in order, with the red each one produced:
+
+1. **Integrate #5 first.** Merged `main` at 25b2c6f. Three consumers enumerated `CMD_*`
+   constants and broke on a tree that carries both milestones: `figures_model.commands()`,
+   `figures_model.command_sweep()` and `check_figure_contract.commands()`. The sweep drove
+   code 17 at the four-bit M1 machine, which truncates to 1, so it reported CDR writing the
+   stack. All three read `M1_COMMANDS` now. The panel gate compared seven panels, not eight;
+   `render_m2` ignored `LISP15_FIGURE_OUT`. Both fixed.
+2. **Latch, strobe and completion evidence.** The runner now drives a decoy command,
+   operand, write data and cons from the cycle after the latch; samples the EXEC cycle with
+   `start` still high and requires its strobe set to equal the set after the drop; and
+   samples the first edge after completion for `done` low and no strobe. Three RTL mutants
+   (heap address from the live port, `heap.r_en & start`, IDLE not clearing `done`) each
+   fail the transaction the correct machine passes. `check_refusal` calls `check_window` now
+   rather than hand-rolling its held fields, and the `capture` parameter went: every caller
+   passed the same fields in `moves` and `capture`, so the branch it guarded was dead.
+3. **The CDR cases the review asked for.** F48 (reserved bit, live row), F49 (row 300),
+   F50/F51 (row 4095, hp 4096). Building F50 found the image builder padding to `hp + 1`
+   words: 4097 init words into a 4096-deep heap. It pads to the frontier only. Red: the
+   `ValueError: Memory initialization value count exceeds memory depth (4097 > 4096)`.
+   `render_m2.py` and `tests/test_m2.py` hard-coded 47 fixtures; both derive from the table.
+   The panel's footer said "47 fixtures" and was regenerated to say 51.
+4. **Artifact binding and narrowed claims.** `synth_m2.py` wrote its manifest before
+   checking yosys's exit code and recorded no tool or script. Now it clears stale outputs
+   first, writes the log and then the manifest by rename only after exit 0, and records the
+   yosys version, the script, the cell totals and their DP16KD count. `_m2_block_rams`
+   verifies those fields against the log header and the statistics block; `_m1_block_rams`
+   counts instantiated primitives line by line instead of counting substrings, and refuses
+   a manifest that does not name the netlist. Three new tests cover the refusals and the
+   publish-on-failure rule.
+   The claims the review called false are narrowed in the spec, the JSON and the panel: the
+   classifier is first-match at the boot state, not a proof that the rules are disjoint;
+   M2-07 says *not live at boot* for heap rows and *outside the fixed M2 interned range* for
+   symbol slots (the JSON field is `outside_interned_range`, not `unreachable_slots`); the
+   LUT/FF delta is a result of the cited runs, not a validator assertion; `PRIME_Q` is named
+   instead of the wrong `0x1F0CF`; the distinctness check is over result words, not
+   predicates; a predicate captures a verdict computed from latched operands.
+   Red on the validator: `Built.operand` now asserts it is never handed the same recipe
+   twice. The check fired for the first predicate row (`{'kind': 'symbol', 'name':
+   'NUMBERP'}`), which is the review's double-build: the validator allocated the operand's
+   row twice, so F43's validator rows were 208 and 209 while the runner's were 207 and 208.
+   Fixed by reusing the word built once at the top of the loop.
+   `check_addressed_read` now requires `before["q"] != want_q`, and the NULL scrub between
+   readbacks is checked as a transaction (done [0,0,1], err 0, no strobes, q == T) instead
+   of being assumed.
+
+
+## M2 rereview eight - the merge bar (2026-12-16)
+
+The eighth rereview refused to merge `3d2f200` and set a three-item bar. What was done:
+
+1. **One window checker on the indexed plan.** `run_fixture` builds a single plan of
+   entries (setup, scrub, readback, extra, scored, payload) and checks index it, replacing
+   the second list `list(setup) + list(extra)` that ignored the readbacks inserted between
+   them. `check_predicate` is the common window for predicate rows and scrubs;
+   `check_window` now holds `moves` fields on the armed-EXEC sample and on the edge after
+   completion, and compares every region's r_addr/w_addr/w_data between the request-high
+   and post-drop samples. `Machine.run(back_to_back=True)` issues the next command on the
+   first idle edge after completion, with a test; the readback checker gets direct
+   negatives (late strobe, no-op expectation, q cleared after completion).
+2. **Manifests and statistics.** The stat parser is bounded to the final `=== top ===`
+   block in both producer and validator. `_m2_block_rams` requires `build/m2.v` and the log
+   in the manifest, compares cells, DP16KD and PDPW16KD individually, and requires the
+   manifest's script to be the producer's `SCRIPT`. `_m1_block_rams` verifies the manifest
+   with `figures_model.verify_provenance` (exact input set plus netlist); a netlist-only
+   manifest used to be accepted, and the old test blessed it. New negatives for
+   missing-m2.v, cell-total mismatch, and a later section's cell-like number.
+3. **Clipped names and claims.** `check_figure_contract.main` printed `const[4:]` on names
+   with no `CMD_` prefix (NOP blank, READ_HEAP as `_HEAP`) - fixed, with a test that every
+   name is printed. `Built.operand` keeps the recipe dicts, not bare ids. The differential
+   test appends the heap and stack readbacks to the script the two machines actually run,
+   with a nonzero PUSH payload. The predicate branch validates expect.writes/obj/hp/sp.
+   Docs: first-match not disjoint; only CONS-built rows are read back; the timing
+   paragraph says what the eight probes measure and what is read from the FSM; the extra
+   FF is not attributed; freeze baseline is the commit 25b2c6f (7609 lines); README 80.
+
+Run from an empty `build/`: the panel gate bootstrapped (8 panels reproduce HEAD, 29/29
+sweep claims fail when broken) and the full suite passed, 80 tests.
+
+
+## M2 rereview nine - earliest reissue and the stat parser (2026-12-16)
+
+The ninth rereview held `68fda6b` with two false positives and two wording errors:
+
+1. **Reissue test gave the machine an extra clock.** The FSM's completion edge asserts
+   `done` and enters IDLE, so the earliest legal request is the one already high in that
+   DONE cycle; the following edge latches it and clears done together. `back_to_back` in
+   `run()` asserted `start` only after an extra idle tick, and its `idle` sample was a
+   stale snapshot taken with the decoys still driven. `back_to_back` is removed;
+   `Machine.run_earliest` asserts the next request in the DONE cycle and returns
+   done_before / latch / exec / complete samples. The test checks done_before.done == 1,
+   done low on the latch edge with the heap read strobe at the new address, and the
+   captured row. A fourth RTL mutant, the IDLE guard `start & ~done`, fails it; the old
+   test passed that mutant.
+2. **Impossible statistics accepted.** One bounded parser (`_stat_block` and the producer's
+   copy) now requires the printed Number of cells and that it equals the sum of the cell
+   table; 9 cells with 14 DP16KD is refused. The fixture log is self-consistent (23 = 14
+   DP16KD + 9 PFUMX), the later-section regression carries a DP16KD row, and the old
+   impossible positive is a negative.
+3. **Bus comparison isolated.** `run()` samples EXEC three times: original inputs with
+   request high, decoys with request high, decoys with request low; the strobe set and
+   every r_addr/w_addr/w_data must match across all three, so a `Mux(start, a, a_r)` path
+   is caught.
+4. **Wording.** The timing paragraph now says done rises on edge 3 for all eight probes and
+   a nonzero err appears on edge 2 only for the refused DEREF probe, and says which parts
+   are read from the FSM; the fixtures doc says only setup-CONS rows are read back, every
+   CONS is checked on its write bus, and the sweep's setup CONS is never read back.
+
+
+## M2 rereview ten - one parser, earliest-sample strobes, wording (2026-12-16)
+
+The tenth rereview held `564e6d2` with three items; the RTL was again not in question.
+
+1. **One statistics parser.** `synth_m2.parse_stat` bounds the final `=== top ===` section,
+   requires the printed `Number of cells` and that it equals the sum of the cell table.
+   `synth_m2.main` checks yosys's exit status first, publishes only through `parse_stat`
+   (no optional total: exit 0 with a table and no total exits nonzero and writes neither
+   log nor manifest), and `m2_spec._stat_block` delegates to the same function. Test: the
+   parser's refusals and a stub yosys that prints a table and no total publishes nothing.
+2. **Earliest sample.** The reissue test asserts no strobe in the fresh `done_before`
+   sample; the sample taken after leaving EXEC is renamed `busy`; `run_earliest` rejects
+   q/obj primes explicitly.
+3. **Wording.** "the four sampled edges"; the M2-12 paragraph attributes the error value,
+   pointer preservation and strobes to the transaction checkers and says `_measure_timing`
+   records only the done edge and first nonzero err; the fixtures doc separates built-list
+   readbacks, F19's extra CONS, the sweep's setup CONS and F37's scored CONS, and describes
+   the three EXEC samples and four mutants; the block-RAM check is described as a total
+   over DP16KD and PDPW16KD with the mix reported from the runs; the ghost check is
+   narrowed; the closing paragraph names the three accepted statuses instead of `verified`.
+
+Clean-build gates on `132a6d8`: 8 panels, 29/29 sweep, 82 tests, GATE SIM OK, freeze
+identical to 25b2c6f.
+
+
+## M2 rereview eleven - the version guard, and the merge verdict (2026-12-16)
+
+The eleventh rereview held `23e12d0` on one point: `synth_m2` read `yosys -V`'s stripped
+stdout without checking its exit status or that it was a single-line version, so a failed
+`-V` with valid statistics published a version-less manifest the validator then refused
+(the same producer/consumer mismatch, in the header). Both `synth_m2` and `synth_m1` now
+require exit 0 and a nonempty single-line version; test: a stubbed `-V` that exits 0 with
+empty output while the synthesis prints valid statistics makes `synth_m2` exit nonzero,
+say "version" in its output, and write neither log nor manifest. Two prose nits fixed: the
+ghost paragraph says what is checked (allowed set, three named entries, no completeness
+claim); the closing paragraph says a commitment becomes a claim of the kind its check
+supports.
+
+Clean-build gates on `d4637b5`: 8 panels, 29/29 sweep, 83 tests, GATE SIM OK, freeze
+identical to 25b2c6f, contract complete, 51 fixtures, inventory 83. The reviewer's verdict
+on this result: merge PR #7.

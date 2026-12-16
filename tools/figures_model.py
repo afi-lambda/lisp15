@@ -468,8 +468,10 @@ def command_sweep():
         ("stack full", dict(a=0x10001, b=O.NIL, sp=512), 5),
         ("stack empty", dict(a=0x10001, b=O.NIL, sp=0), 6),
     ]
-    cmds = {k[4:]: v for k, v in vars(M).items()
-            if k.startswith("CMD_") and isinstance(v, int)}
+    # M1's own table, not every CMD_* in the module: the DUT below is the M1 machine, whose
+    # port is four bits wide, so an M2 code passed to it is truncated - 17 becomes 1, and the
+    # sweep would report CDR writing the stack.
+    cmds = dict(M.M1.COMMANDS)
     out = {name: {"reads": set(), "writes": set(), "q": False, "obj": False,
                   "hp": set(), "sp": set(), "errors": set()}
            for name in cmds}
@@ -551,7 +553,11 @@ def command_sweep():
 
 
 def commands():
-    """Code -> name, in code order, from the module itself."""
+    """Code -> name for M1's sixteen, from the machine's own table.
+
+    Scanning the module for CMD_* constants would pick up M2's CAR and CDR on a tree that
+    carries both milestones, and this atlas is the M1 figure: `m1-commands.svg` says so on
+    its face and its test refuses the M2 names. The M2 panel reads M2's table directly.
+    """
     from lisp15 import m1 as M
-    return sorted(((v, k[4:]) for k, v in vars(M).items()
-                   if k.startswith("CMD_") and isinstance(v, int)))
+    return sorted(((code, name) for name, code in M.M1.COMMANDS))

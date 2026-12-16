@@ -1,0 +1,13 @@
+<!-- model: openai/gpt-6.2-sol | 2026-12-16 10:45 | usage {"prompt_tokens": 54134, "completion_tokens": 1660, "total_tokens": 55794, "cost": 0.1519335, "is_byok": false, "prompt_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 54131, "audio_tokens": 0, "video_tokens": 0}, "cost_details": {"upstream_inference_cost": 0.1519335, "upstream_inference_prompt_cost": 0.1353335, "upstream_inference_completions_cost": 0.0166}, "completion_tokens_details": {"reasoning_tokens": 1235, "image_tokens": 0, "audio_tokens": 0}} -->
+
+**One small hold on `23e12d0`: validate `yosys -V` before publishing the synthesis evidence.** I don’t see a CAR/CDR RTL blocker. This is a static review of the supplied code; I haven’t independently rerun the clean-build gates.
+
+The two code issues from rereview ten are closed. Producer and consumer now share the same bounded statistics parser, and the missing-total regression checks that a zero-exit synthesis run cannot publish those artifacts without a total. The earliest-reissue test now checks for no strobes with `start == done == 1`, then requires the heap strobe at the new address on the next edge. That distinguishes accepting the request from merely clearing `done`.
+
+The remaining gap is in `synth_m2.main()`: `yosys -V` is a separate subprocess, and the producer takes its stripped stdout without checking its exit status or whether it returned a version. If `-V` fails with empty stdout but `yosys -p` succeeds with valid statistics, the producer publishes both files with an empty version. `_m2_block_rams()` then rejects them because it requires a nonempty `tool["yosys"]`. I missed that path last round; it’s the same producer/consumer mismatch as before, but in the header rather than the cell table.
+
+Require a successful `-V` with a nonempty, single-line version, and add a stub regression with a bad version response and otherwise valid statistics. Assert the version diagnostic as well as the absence of the log and manifest, so an unrelated subprocess failure can’t satisfy the test.
+
+Two nonblocking prose nits remain: §6 still says the validator requires a *complete* ghost table, which §7 correctly narrows, and the closing paragraph still says commitments become `derived`, contrary to the distinction it makes between `derived`, `simulated`, and `synthesis`.
+
+With the version guard and the reported gates still green, **merge PR #7**. No board run or broader RTL sweep is needed for M2.

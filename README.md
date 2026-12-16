@@ -14,6 +14,8 @@ Documents
 - `docs/m0/M0-R2-data-formats.md`, accepted 2026-12-11: 18-bit objects, 36-bit cons rows, revised M1 fixtures. Supersedes architecture v0.3 sections 3-6 and the M1 fixture table
 - `docs/m1/M1-EXIT.md`, what M1 delivers and what it defers
 - `docs/m1/READING-M1.md`, how to read `m1.py` alongside the figures
+- `docs/m2/M2-SPEC.md`, the M2 claims, with `docs/m2/m2-spec.json` as their
+  machine-readable twin and `tools/m2_spec.py --check` as the validator
 - `docs/TDD.md`, the test-first rule for M2 onward
 - `docs/arch/`, generated figures, their contract, how to regenerate them
 - `docs/review/` review transcripts, notes, acceptance hashes
@@ -29,7 +31,7 @@ Tests
 
     pytest -q
 
-58 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
+83 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
 runs before every other M1 fixture. From M2 the tests are written first; see
 `docs/TDD.md`.
 
@@ -48,10 +50,13 @@ Synthesis
 
 Current M1: 546 LUT4, 268 FF, 14 EB, 1004 cells, and the block RAMs per region
 as the netlist counts them - heap 8, stack 3, names 2, syms 1, none for the
-microcode or the buffers. Those are results of one synthesis run, not claims
-about how a region is implemented: a primitive count says how many blocks a
-region maps to and nothing about the logic between them, which is why the M10
-readback gate exists.
+microcode or the buffers. M2 adds CAR and CDR on a five-bit port: 567 LUT4, 269 FF,
+the same 14 EB, 990 cells - 21 LUTs and one register over M1 for two decode cases
+and one field select per command - and `tools/check_m1_frozen.py` compares the M1
+netlist with the pinned commit once Amaranth's source annotations are stripped.
+Those are results of one synthesis run, not claims about how a region is
+implemented: a primitive count says how many blocks a region maps to and nothing
+about the logic between them, which is why the M10 readback gate exists.
 
 Figures
 
@@ -63,11 +68,12 @@ Figures
     .venv/bin/python tools/render_atlas.py
     .venv/bin/python tools/render_legality.py
     .venv/bin/python tools/render_traces.py
+    .venv/bin/python tools/render_m2.py
     .venv/bin/python tools/check_figure_contract.py
     .venv/bin/python tools/check_panels_clean.py
     .venv/bin/python -m pytest tests/test_figures.py
 
-Seven figures in `docs/arch/`, read in order: the floor plan (seven regions at
+Eight figures in `docs/arch/`, read in order: the floor plan (seven regions at
 one scale, filled to occupancy, with the block RAMs the netlist actually
 instantiates), the word plane (all 262144 object words coloured by CHECK and
 DEREF, where exactly one cell changes when the heap top moves), the boot image
@@ -75,24 +81,22 @@ DEREF, where exactly one cell changes when the heap top moves), the boot image
 end), one command in three clocks, all sixteen codes as footprints, the legality
 table as its appendix, and the two-command trace.
 
-`tools/check_panels_clean.py` renders all seven out of tree and compares them with
+`tools/check_panels_clean.py` renders all eight out of tree and compares them with
 the bytes committed at `HEAD`. Bytes are not claims - a panel can regenerate exactly
 and still be misread - so the gate then runs `tools/mutate_figures.py` on those same
-rendered bytes: 29 named claims, each broken in one respect (the shade moved into the
-other lane, a verdict digit reversed while its disc keeps its colour, the two DEREF
-headings swapped, the strobe row flattened, a decoding blanked, a witness removed, a
-printed count off by one) and each required to make its own test fail. The sweep first
-establishes that a no-op round-trip through the same write path passes, so a kill
-cannot be the round-trip; a mutation that changes nothing is reported as such, not as a
-kill. It is a floor, not a proof: 6,600 elements are drawn and about 60 are mutated, and
-`docs/review/NOTES.md` lists the joins it does not reach.
+rendered bytes: 29 named claims, each broken in one respect and each required to
+make its own test fail. The sweep first establishes that a no-op round-trip through
+the same write path passes, so a kill cannot be the round-trip; a mutation that
+changes nothing is reported as such, not as a kill. It is a floor, not a proof.
+
+The eighth figure is the M2 dispatch panel: it takes its head-line from the spec's
+own `status`, so it says on its face that M2 is simulated and not on a board.
 
 The numbers, words and verdicts in them come from `tools/figures_model.py`, which
 asserts them against the module, the boot image and the mapped netlist before
 drawing. A caption, a subtitle or the placement of a marker is written in the
 renderer, not derived there; the ones that make a checkable claim are checked in
-`tests/test_figures.py`, which is why that file now looks at the trace's marker
-positions and at the command table's rows as well as at the numbers.
+`tests/test_figures.py`.
 
 Environment
 
