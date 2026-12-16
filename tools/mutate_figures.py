@@ -40,7 +40,7 @@ SVG_NS = "http://www.w3.org/2000/svg"
 ET.register_namespace("", SVG_NS)
 
 PANELS = ("m1-floorplan.svg", "m1-wordplane.svg", "m1-bootimage.svg", "m1-command.svg",
-          "m1-commands.svg", "m1-legality.svg", "m1-traces.svg")
+          "m1-commands.svg", "m1-legality.svg", "m1-traces.svg", "m3-symbols.svg")
 
 SHADE, ERR_RED, CAPTURE, GREEN, INK = "#fff7ed", "#b91c1c", "#0f172a", "#15803d", "#1f2933"
 LANE_TOPS = (130, 480)
@@ -322,7 +322,13 @@ def atlas_count_changed(root):
     return n
 
 
+def m3_intern_hp_changed(root):
+    return replace_text(root, "hp 210, S 27", "hp 211, S 27")
+
+
 MUTATIONS = [
+    ("the intern fixture states hp 210 and S 27", "m3-symbols.svg",
+     "test_m3_panel_states_the_fixture_table_claims", m3_intern_hp_changed),
     ("the strobe is shaded in the accepted lane", "m1-traces.svg",
      "test_trace_markers_sit_on_the_sampled_events", shade_into_the_refused_lane),
     ("the shade covers the period w_en reads high", "m1-traces.svg",

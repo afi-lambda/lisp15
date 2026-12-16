@@ -26,8 +26,12 @@ system or one moment, and the reader walks them in order:
 - **M2 dispatch** — the operand space of M2, every class of 18-bit word and what
   each of the two new commands does with it, marked as a specification rather than
   an observation;
-- **traces** — a successful and a refused command on the same clock ruler,
-  because "what did the refusal leave untouched" is invisible in a state graph.
+-  **traces** — a successful and a refused command on the same clock ruler,
+  because "what did the refusal leave untouched" is invisible in a state graph;
+- **M3 symbols** — the intern fixture's record, PNAME pair and name entry, the
+  alternating property list after an insert, the one-row replacement, and the
+  guard/priority rules, drawn from the M3 fixture table and marked as simulation
+  only with the board deferred.
 
 Documentation that used to be a picture is text: the command table, rendered by
 `tools/check_figure_contract.py`, the boot image contents in `docs/m1/M1-EXIT.md`,
@@ -50,6 +54,7 @@ and the port list, which is now a row of the floor plan rather than a box.
 | O11 | boot image composition and size, and how a symbol reaches its name | boot image panel, `M1-EXIT.md`, floorplan occupancy | `test_boot_counts`, `test_boot_matches_golden`, `figures_model.boot_rows`, `test_figures.py::test_boot_image_claims` |
 | O13 | what M2 adds, class by class, and that it ran in simulation and in a recorded board smoke test | M2 dispatch, `docs/m2/M2-SPEC.md`, `docs/m2/M2-HARDWARE.md` | `tools/m2_spec.py --check`, `tools/m2_run.py` over the fixture table, `tests/test_m2_spec.py`, `tests/test_m2_board.py`, `tools/m2_hw.py` (recorded run retained in `docs/m2/`) |
 | O12 | which words are objects, and which of those may be dereferenced | wordplane (whole domain), legality (witnesses) | `test_obj_01_check_and_deref_are_different`, `figures_model.plane_claims`, `test_figures.py::test_plane_rule_is_the_rtl_rule` |
+| O14 | what M3 adds: intern and PNAME/property rows, insert versus replace, guards and status | M3 symbols, `docs/m3/M3-SPEC.md`, `docs/m3/M3-FIXTURES.md` | `tools/m3_spec.py --check`, `tools/m3_fixtures.py --check`, `tests/test_m3.py`, `tests/test_figures.py::test_m3_panel_states_the_fixture_table_claims`, `tools/gate_m3_sim.sh` |
 
 ## Deliberately not drawn
 

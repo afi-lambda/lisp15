@@ -1113,3 +1113,18 @@ the 90-bit field; IDENT names the protocol implementation, not the build or its 
 `gate_echo.sh` tests the simulated pins (the loaded EchoTop is the bench wiring probe);
 the byte FSM stops ignoring input when the last reply byte is handed to the transmitter,
 not when its stop bit finishes on the pin.
+
+
+## M3 — symbols and properties (TDD log, 2026-12-16)
+
+- M3SIM-01 (name input packet): red — INTERN with a zero-length packet returned `err=5`, expected `4` (unknown command before the packet decoder existed); q/obj preserved, no writes. Green after adding the M3 command decoder and packet validation.
+- M3SIM-02 (boot hits): red — INTERN of `NIL` returned `err=5`, expected `err=0`, `q=0x20000` (no name scan/hit return existed); no writes, hp 207 and S 26 preserved. Green after adding the synchronous name scan and hit return.
+- M3SIM-03 (intern on miss): red — first `INTERN A` miss returned `err=5`, expected `err=0`, `q=0x2001A`, hp 210 and S 27 (no allocation path existed); q preserved, no writes. Green after adding capacity preflights, row/name/record writes and publication.
+- M3SIM-04 (dynamic dereference): passed on first run because M3's `live_of` used the dynamic S from the start; this is a pin, not red-first. Discrimination shown by mutation: restoring the fixed limit 26 made the post-intern CDR refuse with err 4, then passed again after restoring S (`0x2001A` -> record `0x201a01a`, CDR -> `0x100d0`).
+- M3SIM-05 (generic lookup): red — `PROPERTY_GET` of NIL/PNAME returned `err=5`, expected `err=0`, `q=0x50000` (no walker existed); q preserved, no writes. Green after adding the record/indicator/value walker.
+- M3SIM-08 (insert): red — `PROPERTY_PUT` of absent NIL/CAR returned `err=5`, expected `err=0`, `q=7`, hp 209 (no insert path existed); q preserved, no writes. Green after adding head insertion, chaining the old head, record publication and the heap preflight.
+- M3SIM-09 (replace): red — `PROPERTY_PUT` of existing CAR/SUBR returned `err=5`, expected `err=0`, `q=9` (matched-value branch was still a placeholder); hp 207 preserved, no writes. Green after rewriting the value row in place with its original cdr.
+- M3SIM-06 (APVAL read), M3SIM-07 (update guards), M3SIM-10 (APVAL/function independence): green on first run once the shared walker, validation and insert/replace paths existed, so these are pins, not red-first. Discrimination shown by mutations: routing APVAL_GET through b instead of the APVAL indicator failed M3SIM-06 (`q=0x20000` miss vs `0x60000`); disabling PNAME protection failed M3SIM-07 (`err=0` vs `7`); requiring b to be a live symbol for APVAL_SET failed M3SIM-10 (`err=4` vs `0`). Each restored and green again.
+- M3SIM-03 full-table fill: 486 generated names fill slots 26..511 (S=512, hp=3123), last slot returns 0x201FF, hit allocates nothing, next miss err 6. Slow in Amaranth simulation (~3.5 min).
+- M3LEG-01 (legacy overlap on M3): passed first run; 50 of the 51 M2 fixture rows also run unchanged on M3 through the shared m2_run harness (M2-F20 unused-code sweep intentionally differs: codes 18..22 are M3 commands, not unknown).
+- M2HW-09: the M2 byte bench refuses codes 18..22 with BAD_CMD, idle fields unchanged, no start/region strobe.

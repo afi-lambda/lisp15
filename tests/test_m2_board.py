@@ -383,6 +383,30 @@ def test_the_framed_protocol_on_bench_executes_nothing_for_refused_frames():
     assert state["tx"] == 0
 
 
+def test_the_m2_bench_refuses_the_m3_command_codes_without_touching_the_machine():
+    """M2HW-09 - the M2 bench answers BAD_CMD for codes 18..22 and leaves the machine idle
+    Claims: codes 18, 19, 20, 21 and 22 on the M2 byte bench return status BAD_CMD with the idle state fields unchanged (err 0, done 0, hp 207, sp 0, obj 0, q 0) and never assert start or any region strobe
+    """
+    idle = {"err": 0, "done": 0, "hp": 207, "sp": 0, "obj": 0, "q": 0}
+    for code in range(18, 23):
+        observed = {"starts": 0, "strobes": False}
+
+        def sample(ctx, top):
+            if ctx.get(top.bench.machine.start):
+                observed["starts"] += 1
+            for r in REGIONS:
+                region = getattr(top.bench.machine, r)
+                if ctx.get(region.r_en) or ctx.get(region.w_en):
+                    observed["strobes"] = True
+
+        reply = run_bytes([W.encode_request(code, a=O.nil(), b=O.nil())],
+                          sample=sample)[0]
+        parsed = W.parse_reply(reply)
+        assert parsed["status"] == W.STATUS_BAD_CMD, (code, parsed)
+        assert {k: parsed[k] for k in idle} == idle, (code, parsed)
+        assert observed == {"starts": 0, "strobes": False}, (code, observed)
+
+
 def test_the_board_resets_then_runs_a_real_command_through_the_uart():
     """M2HW-05 - M2Board holds reset for 15 edges, then answers a real command bit by bit
     Claims: reset_active is high before the first edge and after edges 1..14 and low after edge 15; after release a bit-banged READ_SYM 1 answers with status 0, err 0, done 1, hp 207, sp 0, obj 0 and q 0x2001001, with a high stop bit on every decoded byte
