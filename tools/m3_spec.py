@@ -42,14 +42,19 @@ def check_derived(spec):
     v2 = by["M3-02"]["value"]
     assert O.symbol(0) == v2["symbol_base"] == 0x20000
     assert O.cons(0) == v2["cons_base"] == 0x10000
+    assert (O.make_cell(0x41, 0x20000) >> 18) & 0x3FFFF == 0x20000
+    assert v2["cons_cdr_lsb"] == 18
     rec = boot.symbol_record(0x1A, O.cons(0x37))
-    assert ((rec >> 9) & 0x3FFFF) == O.cons(0x37)
-    assert (rec & 0x1FF) == 0x1A
-    assert (rec >> 27) == 0
+    assert ((rec >> v2["record_plist_lsb"]) & 0x3FFFF) == O.cons(0x37)
+    assert (rec & ((1 << (v2["record_name_msb"] + 1)) - 1)) == 0x1A
+    assert (rec >> (v2["record_plist_msb"] + 1)) == 0
     entry = boot.name_entry("A")
-    assert ((entry >> 128) & 0x1F) == 1 and (entry >> 133) == 0
+    assert ((entry >> v2["name_length_lsb"]) & 0x1F) == 1
+    assert v2["name_length_msb"] == 132 and v2["name_rsvd_msb"] == 143
+    assert (entry >> 133) == 0
     assert (entry & 0xFF) == ord("A") and ((entry >> 8) & ((1 << 120) - 1)) == 0
     assert O.cell_cdr(O.make_cell(0x41, 0x20000)) == 0x20000
+    assert O.check(O.function(32)) == O.function(32) and O.function(32) == 0x28020
 
     v3 = by["M3-03"]["value"]
     img = boot.build_boot()
@@ -87,13 +92,6 @@ def check_kinds(spec):
             assert c.get("checked_by"), c["id"]
         if c["kind"] == "decision":
             assert c.get("revisit_at"), c["id"]
-    synth = next(c for c in spec["claims"] if c["id"] == "M3-06")
-    manifest = os.path.join(HERE, "..", "build", "m3_synth.inputs")
-    if os.path.exists(manifest):
-        with open(manifest) as f:
-            got = json.load(f)["stat"]
-        assert got["cells"] == synth["value"]["cells"]
-        assert got["DP16KD"] == synth["value"]["DP16KD"]
     assert spec["status"] == "implemented-in-simulation"
     assert hasattr(m3, "M3") and m3.M3().cmd.shape().width == 5
     return True
@@ -109,12 +107,68 @@ def check_prose(spec):
     return True
 
 
+def check_manifest(root=None):
+    """Verify the M3 synthesis manifest, its log header, parsed stats and digests.
+
+    Returns True when checked and valid, False when the build artifacts are absent
+    (synthesis not checked). Raises on any inconsistency.
+    """
+    import glob
+    import hashlib
+    root = root or os.path.join(HERE, "..")
+    path = os.path.join(root, "build", "m3_synth.log")
+    inputs = os.path.join(root, "build", "m3_synth.inputs")
+    if not os.path.exists(path) or not os.path.exists(inputs):
+        return False
+    record = json.load(open(inputs))
+    assert set(record) == {"tool", "stat", "files"}, sorted(record)
+    files, tool, stat = record["files"], record["tool"], record["stat"]
+    for rel, digest in files.items():
+        full = os.path.join(root, rel)
+        assert os.path.exists(full), (rel, "is in the manifest and not in the tree")
+        now = hashlib.sha256(open(full, "rb").read()).hexdigest()
+        assert now == digest, f"{rel} changed since build/m3_synth.log was written"
+    assert "build/m3_synth.log" in files and "build/m3.v" in files
+    current = sorted(os.path.relpath(p, root)
+                     for p in glob.glob(os.path.join(root, "src/lisp15/*.py")))
+    current += ["tools/synth_m3.py"]
+    sources_recorded = {k for k in files if not k.startswith("build/")}
+    assert set(current) == sources_recorded, sorted(set(current) ^ sources_recorded)
+    sys.path.insert(0, HERE)
+    import synth_m3
+    assert tool.get("script") == synth_m3.SCRIPT, tool.get("script")
+    assert tool.get("yosys"), "manifest has no yosys version"
+    text = open(path).read()
+    header = text.splitlines()[:2]
+    assert header[0] == f"# cmd: yosys -p {synth_m3.SCRIPT}", header[:1]
+    assert header[1] == f"# yosys: {tool['yosys']}", header[1:2]
+    block = synth_m3.parse_stat(text)
+    assert block["cells"] == stat.get("cells"), (block["cells"], stat.get("cells"))
+    for kind in ("DP16KD", "PDPW16KD", "LUT4", "TRELLIS_FF", "TRELLIS_DPR16X4"):
+        assert block["kinds"].get(kind, 0) == stat.get(kind), \
+            (kind, block["kinds"].get(kind, 0), stat.get(kind))
+    assert stat.get("kinds") == block["kinds"]
+    spec = load()
+    synth = next(c for c in spec["claims"] if c["id"] == "M3-06")["value"]
+    for kind in ("cells", "LUT4", "TRELLIS_FF", "DP16KD", "TRELLIS_DPR16X4"):
+        if kind == "cells":
+            assert synth["cells"] == block["cells"], (synth["cells"], block["cells"])
+        else:
+            assert synth[kind] == block["kinds"].get(kind, 0), \
+                (kind, synth[kind], block["kinds"].get(kind, 0))
+    return True
+
+
 def main(argv):
     spec = load()
     assert check_derived(spec)
     assert check_kinds(spec)
     assert check_prose(spec)
-    print("m3 spec ok:", len(spec["claims"]), "claims")
+    checked = check_manifest()
+    print("m3 spec ok:", len(spec["claims"]), "claims;",
+          "synthesis manifest verified" if checked else "synthesis not checked (no build/m3_synth.inputs)")
+    if "--require-manifest" in argv:
+        assert checked, "synthesis manifest missing"
 
 
 if __name__ == "__main__":

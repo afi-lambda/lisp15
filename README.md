@@ -44,7 +44,7 @@ Tests
 
     pytest -q
 
-108 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
+109 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
 runs before every other M1 fixture. From M2 the tests are written first; see
 `docs/TDD.md`.
 
@@ -115,10 +115,10 @@ DEREF, where exactly one cell changes when the heap top moves), the boot image
 end), one command in three clocks, all sixteen codes as footprints, the legality
 table as its appendix, and the two-command trace.
 
-`tools/check_panels_clean.py` renders all eight out of tree and compares them with
+`tools/check_panels_clean.py` renders all nine out of tree and compares them with
 the bytes committed at `HEAD`. Bytes are not claims - a panel can regenerate exactly
 and still be misread - so the gate then runs `tools/mutate_figures.py` on those same
-rendered bytes: 29 named claims, each broken in one respect and each required to
+rendered bytes: 30 named claims, each broken in one respect and each required to
 make its own test fail. The sweep first establishes that a no-op round-trip through
 the same write path passes, so a kill cannot be the round-trip; a mutation that
 changes nothing is reported as such, not as a kill. It is a floor, not a proof.
@@ -127,7 +127,9 @@ The eighth figure is the M2 dispatch panel: it takes its head-line from the spec
 own `status`, so it says on its face that M2 is implemented and its board smoke test is
 recorded (`docs/m2/M2-HARDWARE.md`). The ninth is the M3 symbols-and-properties panel,
 drawn from `docs/m3/m3-fixtures.json` and the M3 spec: it states implemented in simulation
-with the board deferred and the measured synthesis counts.
+with the board deferred and the measured synthesis counts; its guard and lookup
+annotations are derived from the fixture table, and the M3 tests carry their own
+transcribed literals.
 
 The numbers, words and verdicts in them come from `tools/figures_model.py`, which
 asserts them against the module, the boot image and the mapped netlist before

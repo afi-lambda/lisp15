@@ -79,3 +79,100 @@ class Machine:
 
     def run_one(self, step, **kw):
         return self.run([step], **kw)[0]
+
+    def trace_step(self, step, max_cycles=2000):
+        """Drive one transaction and record state/writes for every cycle after the
+        latch edge, up to and including the cycle where `done` is high."""
+        hist = []
+
+        async def bench(ctx):
+            dut = self.dut
+            ctx.set(dut.start, 0)
+            ctx.set(dut.cmd, step["cmd"])
+            ctx.set(dut.a, step.get("a", 0))
+            ctx.set(dut.b, step.get("b", 0))
+            ctx.set(dut.din, step.get("din", 0))
+            await ctx.tick()
+            ctx.set(dut.start, 1)
+            await ctx.tick()
+            ctx.set(dut.start, 0)
+            for _ in range(max_cycles):
+                await ctx.delay(1e-9)
+                writes = []
+                for name in REGIONS:
+                    reg = getattr(dut, name)
+                    if ctx.get(reg.w_en):
+                        writes.append((name, ctx.get(reg.w_addr),
+                                       ctx.get(reg.w_data)))
+                hist.append({"done": ctx.get(dut.done), "err": ctx.get(dut.err),
+                             "q": ctx.get(dut.q), "hp": ctx.get(dut.hp),
+                             "s": ctx.get(dut.s_count), "writes": writes})
+                await ctx.tick()
+                if ctx.get(dut.done):
+                    await ctx.delay(1e-9)
+                    hist.append({"done": ctx.get(dut.done), "err": ctx.get(dut.err),
+                                 "q": ctx.get(dut.q), "hp": ctx.get(dut.hp),
+                                 "s": ctx.get(dut.s_count), "writes": []})
+                    break
+            else:
+                raise AssertionError("transaction did not complete")
+            # the completion cycle was consumed above; verify done drops on the next
+            await ctx.tick()
+            await ctx.delay(1e-9)
+            hist.append({"done": ctx.get(dut.done), "err": ctx.get(dut.err),
+                         "q": ctx.get(dut.q), "hp": ctx.get(dut.hp),
+                         "s": ctx.get(dut.s_count), "writes": []})
+
+        self.sim = Simulator(self.dut)
+        self.sim.add_testbench(bench)
+        self.sim.add_clock(1e-6)
+        self.sim.run()
+        return hist
+
+    def run_earliest(self, steps, max_cycles=2000):
+        """Issue each request in the cycle where the previous `done` is high."""
+        out = []
+
+        async def bench(ctx):
+            dut = self.dut
+            ctx.set(dut.start, 0)
+            await ctx.tick()
+            first = steps[0]
+            ctx.set(dut.cmd, first["cmd"])
+            ctx.set(dut.a, first.get("a", 0))
+            ctx.set(dut.b, first.get("b", 0))
+            ctx.set(dut.din, first.get("din", 0))
+            ctx.set(dut.start, 1)
+            await ctx.tick()
+            ctx.set(dut.start, 0)
+            done_seen = None
+            for i, step in enumerate(steps):
+                cycles = 1
+                done = ctx.get(dut.done)
+                while not done and cycles < max_cycles:
+                    await ctx.tick()
+                    cycles += 1
+                    done = ctx.get(dut.done)
+                if not done:
+                    raise AssertionError(f"command {step['cmd']} did not complete")
+                out.append({"done_seen": done_seen, "q": ctx.get(dut.q),
+                            "err": ctx.get(dut.err), "hp": ctx.get(dut.hp),
+                            "s": ctx.get(dut.s_count), "cycles": cycles})
+                if i + 1 < len(steps):
+                    nxt = steps[i + 1]
+                    ctx.set(dut.cmd, nxt["cmd"])
+                    ctx.set(dut.a, nxt.get("a", 0))
+                    ctx.set(dut.b, nxt.get("b", 0))
+                    ctx.set(dut.din, nxt.get("din", 0))
+                    done_seen = ctx.get(dut.done)
+                    assert done_seen == 1, ("no done-high window", i)
+                    ctx.set(dut.start, 1)
+                    await ctx.tick()          # latch edge
+                    ctx.set(dut.start, 0)
+                    assert ctx.get(dut.done) == 0, "done stayed high after latch"
+
+        self.sim = Simulator(self.dut)
+        self.sim.add_testbench(bench)
+        self.sim.add_clock(1e-6)
+        self.sim.run()
+        return out

@@ -1,54 +1,140 @@
 {
-  "title": "M3 — symbols and properties",
+  "title": "M3 \u2014 symbols and properties",
   "version": "0.1",
   "date": "2026-12-16",
   "status": "implemented-in-simulation",
-  "status_note": "The RTL exists as lisp15.m3.M3 and passes M3SIM-01..10 in Amaranth simulation and the independent Verilator gate tools/gate_m3_sim.sh. Synthesis is measured in build/m3_synth.inputs. No M3 board build or board verdict exists; M2Board/wire.py/m2_hw.py are untouched. Historical Appendix B citations are still pending (M3-09).",
+  "status_note": "The RTL exists as lisp15.m3.M3 and passes M3SIM-01..11 in Amaranth simulation; the emitted Verilog runs the named subset in the independent Verilator gate tools/gate_m3_sim.sh (intern miss/hit, raw readback, lookup beyond first pair, present NIL vs miss, insert, replace, protected refusal, input retarget while busy). Synthesis is checked from build/m3_synth.inputs by tools/m3_spec.py --require-manifest. No M3 board build or board verdict exists; M2Board/wire.py/m2_hw.py are untouched. Historical Appendix B citations are still pending (M3-09).",
   "claims": [
-    {"id": "M3-01", "kind": "derived", "source": "m1.M2_COMMANDS; lisp15.m3",
-     "statement": "M2 defines 18 commands on a five-bit port; M3 adds INTERN=18, PROPERTY_GET=19, PROPERTY_PUT=20, APVAL_GET=21, APVAL_SET=22, errors SYMBOL_FULL=6 and READ_ONLY=7, and codes 23..31 answer NO_SUCH_COMMAND=5",
-     "value": {"m2_commands": 18, "m3_commands": 23, "cmd_width": 5,
-               "codes": {"INTERN": 18, "PROPERTY_GET": 19, "PROPERTY_PUT": 20,
-                         "APVAL_GET": 21, "APVAL_SET": 22},
-               "errors": {"OK": 0, "HEAP_FULL": 1, "STACK_FULL": 2,
-                          "STACK_EMPTY": 3, "INVALID": 4, "NO_SUCH_COMMAND": 5,
-                          "SYMBOL_FULL": 6, "READ_ONLY": 7}}},
-    {"id": "M3-02", "kind": "derived", "source": "objects.py; boot.py; M0-R2 sections 2-8",
-     "statement": "Object, cons-row, symbol-record and name-entry layouts are unchanged: SYMBOL(i)=0x20000|i, CONS(r)=0x10000|r with bits 15:12 zero, record {plist in 26:9, name index in 8:0, zero in 35:27}, name entry 16 bytes low first with length in 132:128 and reserved 143:133, cons row car 17:0 and cdr 35:18",
-     "value": {"symbol_base": 131072, "cons_base": 65536, "record_plist_lsb": 9,
-               "record_plist_msb": 26, "record_name_msb": 8,
-               "name_length_lsb": 128, "name_length_msb": 132,
-               "name_rsvd_msb": 143, "cons_cdr_lsb": 18}},
-    {"id": "M3-03", "kind": "derived", "source": "boot.py; docs/m0/M0-R2-data-formats.md",
-     "statement": "The boot image is unchanged: 26 symbols, 207 heap rows, decoded checksum 5b3fc49a..., NIL record's plist is cons(3), CDR(NIL) is 0x10003, and the first runtime CONS is 0x100CF",
-     "value": {"symbols": 26, "rows": 207,
-               "checksum": "5b3fc49a0416121e7ac512373215f7d5e284c2a98050becaf80e56754f1d561b",
-               "nil_plist_row": 3, "cdr_nil": 65539, "first_cons": 65743}},
-    {"id": "M3-04", "kind": "simulated", "source": "lisp15.m3.M3; tests/test_m3.py",
-     "statement": "INTERN validates a 1-to-16 character 7-bit packet with zero reserved bits and zero slots past the length, scans names[0..S-1] for a hit with no writes, and on a miss checks symbol-full before heap-full, writes the character rows, PNAME pair, name entry and record before advancing hp and S",
-     "verified_by": ["M3SIM-01", "M3SIM-02", "M3SIM-03", "M3SIM-04"],
-     "verified_how": "Amaranth simulation through tools/m3_run.py, independent Verilator bench tools/gate_m3_sim.sh (A miss, hit, raw readback, input retarget while busy)"},
-    {"id": "M3-05", "kind": "simulated", "source": "lisp15.m3.M3; tests/test_m3.py",
-     "statement": "PROPERTY_GET returns found|value or NIL with found clear; PROPERTY_PUT and APVAL_SET replace a matching value row in place preserving its cdr or insert two rows chaining the old head; malformed operands refuse before read-only protection; PNAME and NIL/T APVAL are read-only; APVAL_GET ignores b and APVAL_SET ignores b",
-     "verified_by": ["M3SIM-05", "M3SIM-06", "M3SIM-07", "M3SIM-08",
-                     "M3SIM-09", "M3SIM-10"],
-     "verified_how": "Amaranth simulation with literal expected words and write-strobe logs; independent Verilator bench tools/gate_m3_sim.sh (lookup beyond first pair, present NIL vs miss, insert, replace, protected refusal)"},
-    {"id": "M3-06", "kind": "synthesis", "source": "tools/synth_m3.py; build/m3_synth.inputs",
-     "statement": "Mapped on LFE5U-25F by Yosys synth_ecp5: 10220 cells, 7050 LUT4, 715 TRELLIS_FF, 11 DP16KD and 1440 TRELLIS_DPR16X4; heap maps to 8 DP16KD and stack to 3, while writable names and syms map to distributed RAM",
-     "checked_by": "tools/synth_m3.py manifest build/m3_synth.inputs",
-     "value": {"cells": 10220, "LUT4": 7050, "TRELLIS_FF": 715,
-               "DP16KD": 11, "TRELLIS_DPR16X4": 1440}},
-    {"id": "M3-07", "kind": "decision", "source": "M2 hardware acceptance; docs/m2/M2-HARDWARE.md",
-     "statement": "M3 leaves M2Board, wire.py, the 21/30-byte framing and m2_hw.py untouched and makes no board claim; the board is a later integration milestone",
-     "revisit_at": "first M3-capable board build"},
-    {"id": "M3-08", "kind": "decision", "source": "docs/m3/M3-SPEC.md; tools/m3_run.py",
-     "statement": "M3 requires fresh elaboration/configuration for a clean image; resetting the FSM, hp and S does not restore RAM, so no warm reset is advertised",
-     "revisit_at": "warm-reset / image-restore milestone"},
-    {"id": "M3-09", "kind": "commitment", "source": "docs/m3/M3-SPEC.md",
-     "statement": "The 1962 manual Appendix B and reconstructed listing citations for the symbol/property profile are not yet recorded",
-     "checked_by": "docs/m3/M3-HISTORY.md (to be written before M4)"},
-    {"id": "M3-10", "kind": "decision", "source": "docs/m3/M3-SPEC.md",
-     "statement": "Update policy: head insertion, in-place replacement, immutable PNAMEs, locked NIL/T APVALs; a saved old head sees the old suffix and a saved list holding a replaced row sees the replacement; this is not a claim of full PUTPROP compatibility",
-     "revisit_at": "any historical PUTPROP compatibility requirement"}
+    {
+      "id": "M3-01",
+      "kind": "derived",
+      "source": "m1.M2_COMMANDS; lisp15.m3",
+      "statement": "M2 defines 18 commands on a five-bit port; M3 adds INTERN=18, PROPERTY_GET=19, PROPERTY_PUT=20, APVAL_GET=21, APVAL_SET=22, errors SYMBOL_FULL=6 and READ_ONLY=7, and codes 23..31 answer NO_SUCH_COMMAND=5",
+      "value": {
+        "m2_commands": 18,
+        "m3_commands": 23,
+        "cmd_width": 5,
+        "codes": {
+          "INTERN": 18,
+          "PROPERTY_GET": 19,
+          "PROPERTY_PUT": 20,
+          "APVAL_GET": 21,
+          "APVAL_SET": 22
+        },
+        "errors": {
+          "OK": 0,
+          "HEAP_FULL": 1,
+          "STACK_FULL": 2,
+          "STACK_EMPTY": 3,
+          "INVALID": 4,
+          "NO_SUCH_COMMAND": 5,
+          "SYMBOL_FULL": 6,
+          "READ_ONLY": 7
+        }
+      }
+    },
+    {
+      "id": "M3-02",
+      "kind": "derived",
+      "source": "objects.py; boot.py; M0-R2 sections 2-8",
+      "statement": "Object, cons-row, symbol-record and name-entry layouts are unchanged: SYMBOL(i)=0x20000|i, CONS(r)=0x10000|r with bits 15:12 zero, record {plist in 26:9, name index in 8:0, zero in 35:27}, name entry 16 bytes low first with length in 132:128 and reserved 143:133, cons row car 17:0 and cdr 35:18",
+      "value": {
+        "symbol_base": 131072,
+        "cons_base": 65536,
+        "record_plist_lsb": 9,
+        "record_plist_msb": 26,
+        "record_name_msb": 8,
+        "name_length_lsb": 128,
+        "name_length_msb": 132,
+        "name_rsvd_msb": 143,
+        "cons_cdr_lsb": 18
+      }
+    },
+    {
+      "id": "M3-03",
+      "kind": "derived",
+      "source": "boot.py; docs/m0/M0-R2-data-formats.md",
+      "statement": "The boot image is unchanged: 26 symbols, 207 heap rows, decoded checksum 5b3fc49a..., NIL record's plist is cons(3), CDR(NIL) is 0x10003, and the first runtime CONS is 0x100CF",
+      "value": {
+        "symbols": 26,
+        "rows": 207,
+        "checksum": "5b3fc49a0416121e7ac512373215f7d5e284c2a98050becaf80e56754f1d561b",
+        "nil_plist_row": 3,
+        "cdr_nil": 65539,
+        "first_cons": 65743
+      }
+    },
+    {
+      "id": "M3-04",
+      "kind": "simulated",
+      "source": "lisp15.m3.M3; tests/test_m3.py",
+      "statement": "INTERN validates a 1-to-16 character 7-bit packet with zero reserved bits and zero slots past the length, scans names[0..S-1] for a hit with no writes, and on a miss checks symbol-full before heap-full, writes the character rows, PNAME pair, name entry and record before advancing hp and S",
+      "verified_by": [
+        "M3SIM-01",
+        "M3SIM-02",
+        "M3SIM-03",
+        "M3SIM-04",
+        "M3SIM-11"
+      ],
+      "verified_how": "Amaranth simulation through tools/m3_run.py for all M3SIM-01..04; the independent Verilator bench tools/gate_m3_sim.sh runs the named subset (intern A miss/hit, dynamic deref before/after, input retarget while busy) on emitted RTL, not a mapped-memory test"
+    },
+    {
+      "id": "M3-05",
+      "kind": "simulated",
+      "source": "lisp15.m3.M3; tests/test_m3.py",
+      "statement": "PROPERTY_GET returns found|value or NIL with found clear; PROPERTY_PUT and APVAL_SET replace a matching value row in place preserving its cdr or insert two rows chaining the old head; malformed operands refuse before read-only protection; PNAME and NIL/T APVAL are read-only; APVAL_GET ignores b and APVAL_SET ignores b",
+      "verified_by": [
+        "M3SIM-05",
+        "M3SIM-06",
+        "M3SIM-07",
+        "M3SIM-08",
+        "M3SIM-09",
+        "M3SIM-10"
+      ],
+      "verified_how": "Amaranth simulation with literal expected words and write-strobe logs for M3SIM-05..10; the independent Verilator bench runs the named subset (lookup beyond first pair, present NIL vs miss, insert, replace, protected refusal) on emitted RTL"
+    },
+    {
+      "id": "M3-06",
+      "kind": "synthesis",
+      "source": "tools/synth_m3.py; build/m3_synth.inputs",
+      "statement": "Mapped on LFE5U-25F by Yosys synth_ecp5 and verified from the manifest/log by tools/m3_spec.py: 10220 cells, 7050 LUT4, 715 TRELLIS_FF, 11 DP16KD, 0 PDPW16KD and 1440 TRELLIS_DPR16X4; heap maps to 8 DP16KD and stack maps through the PDPW16KD template into the 11 DP16KD total, while writable names and syms map to distributed RAM",
+      "checked_by": "tools/synth_m3.py manifest build/m3_synth.inputs",
+      "value": {
+        "cells": 10220,
+        "LUT4": 7050,
+        "TRELLIS_FF": 715,
+        "DP16KD": 11,
+        "TRELLIS_DPR16X4": 1440,
+        "PDPW16KD": 0
+      }
+    },
+    {
+      "id": "M3-07",
+      "kind": "decision",
+      "source": "M2 hardware acceptance; docs/m2/M2-HARDWARE.md",
+      "statement": "M3 leaves M2Board, wire.py, the 21/30-byte framing and m2_hw.py untouched and makes no board claim; the board is a later integration milestone",
+      "revisit_at": "first M3-capable board build"
+    },
+    {
+      "id": "M3-08",
+      "kind": "decision",
+      "source": "docs/m3/M3-SPEC.md; tools/m3_run.py",
+      "statement": "M3 requires fresh elaboration/configuration for a clean image; resetting the FSM, hp and S does not restore RAM, so no warm reset is advertised",
+      "revisit_at": "warm-reset / image-restore milestone"
+    },
+    {
+      "id": "M3-09",
+      "kind": "commitment",
+      "source": "docs/m3/M3-SPEC.md",
+      "statement": "The 1962 manual Appendix B and reconstructed listing citations for the symbol/property profile are not yet recorded",
+      "checked_by": "docs/m3/M3-HISTORY.md (to be written before M4)"
+    },
+    {
+      "id": "M3-10",
+      "kind": "decision",
+      "source": "docs/m3/M3-SPEC.md",
+      "statement": "Update policy: head insertion, in-place replacement, immutable PNAMEs, locked NIL/T APVALs; a saved old head sees the old suffix and a saved list holding a replaced row sees the replacement; this is not a claim of full PUTPROP compatibility",
+      "revisit_at": "any historical PUTPROP compatibility requirement"
+    }
   ]
 }

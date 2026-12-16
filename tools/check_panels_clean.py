@@ -91,6 +91,27 @@ def main():
         build = subprocess.run([sys.executable, os.path.join(HERE, "synth_m2.py")],
                                capture_output=True, text=True, cwd=ROOT, env=env)
         assert build.returncode == 0, ("synth_m2", build.stderr[-800:])
+    # the M3 synthesis manifest is checked by tests/test_m3_spec.py; build it here when
+    # absent or stale so the panel gate's pytest run checks an actual artifact
+    m3_inputs = os.path.join(ROOT, "build", "m3_synth.inputs")
+    m3_ok = os.path.exists(m3_inputs)
+    if m3_ok:
+        import json as _json
+        rec = _json.load(open(m3_inputs))
+        for rel, digest in rec.get("files", {}).items():
+            full = os.path.join(ROOT, rel)
+            if not os.path.exists(full):
+                m3_ok = False
+                break
+            import hashlib as _hashlib
+            if _hashlib.sha256(open(full, "rb").read()).hexdigest() != digest:
+                m3_ok = False
+                break
+    if not m3_ok:
+        env = dict(os.environ, PYTHONPATH=os.path.join(ROOT, "src"))
+        build = subprocess.run([sys.executable, os.path.join(HERE, "synth_m3.py")],
+                               capture_output=True, text=True, cwd=ROOT, env=env)
+        assert build.returncode == 0, ("synth_m3", build.stderr[-800:])
 
     reference = {}
     for name in EXPECTED:

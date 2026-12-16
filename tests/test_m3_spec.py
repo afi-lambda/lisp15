@@ -34,8 +34,16 @@ def test_m3_spec_kinds_evidence_and_status():
     assert "board" in spec["status_note"] and "pending" in spec["status_note"]
     by = {c["id"]: c for c in spec["claims"]}
     assert by["M3-04"]["verified_by"] == ["M3SIM-01", "M3SIM-02", "M3SIM-03",
-                                          "M3SIM-04"]
+                                          "M3SIM-04", "M3SIM-11"]
     assert by["M3-06"]["kind"] == "synthesis"
+    import os
+    manifest = os.path.join(os.path.dirname(__file__), "..", "build",
+                            "m3_synth.inputs")
+    checked = m3_spec.check_manifest()
+    if os.path.exists(manifest):
+        assert checked is True
+    else:
+        assert checked is False, "synthesis manifest reported checked while absent"
 
 
 def test_m3_prose_and_data_name_the_same_claims():
@@ -56,4 +64,4 @@ def test_m3_fixture_table_validates_against_the_layout():
 
     table = m3_fixtures.load()
     assert m3_fixtures.check(table) is True
-    assert len(table["fixtures"]) == 10
+    assert len(table["fixtures"]) == 11

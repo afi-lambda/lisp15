@@ -37,7 +37,8 @@ module tb;
 
   always #5 clk = ~clk;
 
-  integer heap_w = 0, names_w = 0, syms_w = 0, reads = 0;
+  integer heap_w = 0, names_w = 0, syms_w = 0, heap_r = 0, syms_r = 0;
+  integer c_alloc = 0, c_hit = 0, c_ins = 0, c_rep = 0, c_prot = 0;
   reg [11:0] last_wa = 0;
   reg [35:0] last_wd = 0;
   reg [8:0] last_wa9 = 0;
@@ -45,7 +46,8 @@ module tb;
     if (dbg_heap_we) begin heap_w = heap_w + 1; last_wa = dbg_heap_wa; last_wd = dbg_heap_wd; end
     if (dbg_names_we) begin names_w = names_w + 1; last_wa9 = dbg_names_wa; end
     if (dbg_syms_we) begin syms_w = syms_w + 1; last_wa9 = dbg_syms_wa; end
-    if (dbg_heap_re || dbg_syms_re) reads = reads + 1;
+    if (dbg_heap_re) heap_r = heap_r + 1;
+    if (dbg_syms_re) syms_r = syms_r + 1;
   end
 
   integer cycles = 0;
@@ -54,7 +56,7 @@ module tb;
     integer t;
     begin
       @(negedge clk); cmd = c; a = aa; b = bb; din = dd; start = 1;
-      heap_w = 0; names_w = 0; syms_w = 0; reads = 0;
+      heap_w = 0; names_w = 0; syms_w = 0; heap_r = 0; syms_r = 0;
       @(posedge clk);
       @(negedge clk); start = 0;
       t = 1;
@@ -95,21 +97,27 @@ module tb;
       $fatal(1, "intern A writes h=%0d n=%0d s=%0d", heap_w, names_w, syms_w);
     if (last_wa !== 12'd209 || last_wd !== 36'h8000100cf)
       $fatal(1, "intern A last heap %0d %0h", last_wa, last_wd);
-    $display("ok: intern A allocates (cycles=%0d)", cycles);
+    c_alloc = cycles;
+    $display("ok: intern A allocates (cycles=%0d)", c_alloc);
 
     // hit: same symbol, no writes
     issue(INTERN, 18'h41, 0, 90'h10000000000000000000);
     check_q18(WORD_A, "intern A hit");
     if (heap_w + names_w + syms_w !== 0) $fatal(1, "intern hit wrote");
     if (hp !== 13'd210) $fatal(1, "intern hit hp");
-    $display("ok: intern hit (cycles=%0d)", cycles);
+    c_hit = cycles;
+    $display("ok: intern hit (cycles=%0d)", c_hit);
 
     // raw readbacks through harness commands
     issue(5'd15, WORD_A, 0, 0);
     if (err !== 0 || q[35:0] !== 36'h201a01a || q[143:36] !== 0)
       $fatal(1, "deref A %0d %0h", err, q);
+    issue(5'd2, 0, 0, 0);
+    if (q[35:0] !== 36'h40004004e) $fatal(1, "prime q with heap row 0");
+    if (heap_r == 0) $fatal(1, "READ_HEAP did not strobe heap read");
     issue(5'd3, 26, 0, 0);
     if (q[35:0] !== 36'h201a01a || q[143:36] !== 0) $fatal(1, "read sym 26");
+    if (syms_r == 0) $fatal(1, "READ_SYM did not strobe syms read");
     issue(5'd4, 26, 0, 0);
     if (q[7:0] !== 8'h41 || q[127:8] !== 0 || q[132:128] !== 5'd1 || q[143:133] !== 0)
       $fatal(1, "read name 26 %0h", q);
@@ -134,7 +142,7 @@ module tb;
     check_q18(19'h60000, "apval get NIL");
     issue(APGET, 18'h20012, 0, 0);
     check_q18(NIL, "apval get LAMBDA miss");
-    $display("ok: lookup beyond first pair and present-NIL vs miss (cycles=%0d)", cycles);
+    $display("ok: lookup beyond first pair and present-NIL vs miss (last miss cycles=%0d)", cycles);
 
     // insert onto NIL: (CAR . 7 . old plist)
     issue(PPUT, NIL, CAR_IND, 7);
@@ -150,7 +158,8 @@ module tb;
     check_q18(19'h40007, "get NIL CAR after insert");
     issue(PGET, NIL, APVAL_IND, 0);
     check_q18(19'h60000, "get NIL APVAL after insert");
-    $display("ok: insert at head (cycles=%0d)", cycles);
+    c_ins = cycles;
+    $display("ok: insert at head (cycles=%0d)", c_ins);
 
     // replace in place: only one heap write, head and hp unchanged
     issue(PPUT, NIL, CAR_IND, 9);
@@ -164,7 +173,8 @@ module tb;
     check_q18(18'h100d2, "cdr NIL after replace");
     issue(PGET, NIL, CAR_IND, 0);
     check_q18(19'h40009, "get NIL CAR after replace");
-    $display("ok: replace in place (cycles=%0d)", cycles);
+    c_rep = cycles;
+    $display("ok: replace in place (cycles=%0d)", c_rep);
 
     // protected refusal: NIL's PNAME cannot be written, q preserved
     issue(PPUT, NIL, PNAME_IND, NIL);
@@ -172,7 +182,8 @@ module tb;
     if (q !== 144'h40009) $fatal(1, "protected put q changed %0h", q[17:0]);
     if (heap_w + names_w + syms_w !== 0) $fatal(1, "protected put wrote");
     if (hp !== 13'd212) $fatal(1, "protected put hp");
-    $display("ok: protected refusal (cycles=%0d)", cycles);
+    c_prot = cycles;
+    $display("ok: protected refusal (cycles=%0d)", c_prot);
 
     // change the inputs while busy: an INTERN AB transaction must not be retargeted
     @(negedge clk); cmd = INTERN; a = 18'h2141; b = 0;
@@ -184,9 +195,14 @@ module tb;
     cmd = PPUT; a = NIL; b = CAR_IND; din = 77;   // decoy while busy
     #1;
     if (done !== 1'b0) $fatal(1, "busy check: done already high");
+    @(posedge clk); #1;                          // one busy edge
+    @(negedge clk); start = 1;                   // a second start while busy
+    @(posedge clk); #1;
+    @(negedge clk); start = 0;
+    if (done !== 1'b0) $fatal(1, "busy check: second start cut the command");
     begin : wait_busy
       integer t;
-      t = 2;
+      t = 4;
       while (done !== 1'b1 && t < 5000) begin @(posedge clk); #1; t = t + 1; end
       if (t >= 5000) $fatal(1, "busy watchdog");
     end
@@ -194,9 +210,20 @@ module tb;
     if (hp !== 13'd216) $fatal(1, "intern AB hp %0d", hp);
     if (heap_w !== 4 || names_w !== 1 || syms_w !== 1)
       $fatal(1, "intern AB writes h=%0d n=%0d s=%0d", heap_w, names_w, syms_w);
+    // the stored name, record and character rows are AB, not the decoy inputs
+    issue(5'd4, 27, 0, 0);
+    if (q[7:0] !== 8'h41 || q[15:8] !== 8'h42 || q[127:16] !== 0 ||
+        q[132:128] !== 5'd2 || q[143:133] !== 0)
+      $fatal(1, "intern AB stored name %0h", q);
+    issue(5'd3, 27, 0, 0);
+    if (q[35:0] !== 36'h201ac1b) $fatal(1, "intern AB record %0h", q[35:0]);
+    issue(5'd2, 212, 0, 0);
+    if (q[35:0] !== 36'h403540041) $fatal(1, "intern AB row 212");
+    issue(5'd2, 213, 0, 0);
+    if (q[35:0] !== 36'h800000042) $fatal(1, "intern AB row 213");
     issue(PGET, NIL, CAR_IND, 0);
     check_q18(19'h40009, "decoy did not write");
-    $display("ok: inputs held while busy");
+    $display("ok: inputs held while busy (stored AB verified)");
 
     $display("ok: m3 bench complete");
     $display("GATE M3 OK");

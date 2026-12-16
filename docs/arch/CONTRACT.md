@@ -6,8 +6,9 @@ figure generated from the code cannot tell you a behaviour is missing from the
 drawing, only that the drawing matches the code.
 
 The set is a sequence of nine, not an inventory of nine. The first seven
-teach M1, which is built and on a board; the eighth documents M2, which is implemented and
-simulated but has no bitstream. Each owns one coordinate
+teach M1, which is built and on a board; the eighth documents M2, implemented in
+simulation and run on a board in a recorded smoke test; the ninth documents M3, which is
+implemented in simulation and synthesis with no board build. Each owns one coordinate
 system or one moment, and the reader walks them in order:
 
 - **floorplan** — one scale for every region: rows vertical, bits horizontal,

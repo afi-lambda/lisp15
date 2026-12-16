@@ -42,6 +42,10 @@ def main():
     ins = by["M3SIM-08"]["cases"][0]
     rep = by["M3SIM-09"]["cases"][1]
     spec_by = {c["id"]: c for c in spec["claims"]}
+    errors = table["errors"]
+    look = {(c["a"], c["b"]): c["q"] for c in by["M3SIM-05"]["cases"]}
+    present_nil = look[("NIL", "APVAL")]
+    miss_nil = look[("NIL", "CAR")]
 
     body = d.head(W, H, "M3 — symbols and properties",
                   f"status: {spec['status']}; board deferred (M3-07)")
@@ -60,22 +64,28 @@ def main():
     body.append(d.text(30, 235, "Alternating list (NIL after PROPERTY_PUT CAR=7): rows %s"
                        % ", ".join(str(w[1]) for w in ins["writes"] if w[0] == "heap"),
                        13, INK, mono=True))
-    body += box(30, 255, 520, 80, "row 207: CAR(8) . cons(208)",
-                "indicator row; cdr points to its value row 208")
-    body += box(600, 255, 550, 80, "row 208: 7 . cons(3)",
+    hrows = [w[1] for w in ins["writes"] if w[0] == "heap"]
+    body += box(30, 255, 520, 80, "row %d: CAR(8) . cons(%d)" % (hrows[0], hrows[1]),
+                "indicator row; cdr points to its value row %d" % hrows[1])
+    body += box(600, 255, 550, 80, "row %d: 7 . cons(3)" % hrows[1],
                 "value row; cdr chains the old head row 3")
     body.append(d.text(30, 375, "after insert: hp %d, record 0 = %s"
-                       % (ins["hp"], "0x2019e00"), 12, GREEN, mono=True))
-    body.append(d.text(30, 405, "replace NIL CAR=9: one heap write on row %d, hp unchanged %s"
-                       % (rep["writes"][0][1], "209"), 12, GREEN, mono=True))
+                       % (ins["hp"], "0x%09x" % int(ins["writes"][2][2], 0)),
+                       12, GREEN, mono=True))
+    body.append(d.text(30, 405, "replace NIL CAR=9: one heap write on row %d, hp unchanged %d"
+                       % (rep["writes"][0][1], ins["hp"]), 12, GREEN, mono=True))
 
     body.append(d.text(30, 460, "Guards and priority", 14, INK, weight="bold"))
-    body.append(d.text(30, 485, "APVAL_SET on NIL or T -> err 7", 12, RED, mono=True))
-    body.append(d.text(30, 505, "PROPERTY_PUT on any PNAME -> err 7", 12, RED, mono=True))
-    body.append(d.text(30, 525, "malformed operands -> err 4 before err 7", 12, RED, mono=True))
-    body.append(d.text(30, 545, "INTERN at S=512 -> err 6 before heap err 1", 12, RED, mono=True))
-    body.append(d.text(30, 565, "PROPERTY_GET present NIL -> 0x60000; miss -> 0x20000",
-                       12, INK, mono=True))
+    body.append(d.text(30, 485, "APVAL_SET on NIL or T -> err %d" % errors["READ_ONLY"],
+                       12, RED, mono=True))
+    body.append(d.text(30, 505, "PROPERTY_PUT on any PNAME -> err %d" % errors["READ_ONLY"],
+                       12, RED, mono=True))
+    body.append(d.text(30, 525, "malformed operands -> err %d before err %d"
+                       % (errors["INVALID"], errors["READ_ONLY"]), 12, RED, mono=True))
+    body.append(d.text(30, 545, "INTERN miss at S=512 -> err %d before heap err %d"
+                       % (errors["SYMBOL_FULL"], errors["HEAP_FULL"]), 12, RED, mono=True))
+    body.append(d.text(30, 565, "PROPERTY_GET present NIL -> %s; miss -> %s"
+                       % (present_nil, miss_nil), 12, INK, mono=True))
 
     body.append(d.text(30, 615, "M3-04: intern validates, scans, misses, publishes; "
                        "M3-05: walker/insert/replace", 11, d.MUTED))

@@ -891,7 +891,8 @@ def test_m3_panel_prints_its_claims():
                    "board deferred", "q = " + q, "hp 210, S 27", "0x201a01a",
                    "0x100d0", "rows 207, 208", "hp 209",
                    "one heap write on row 208", "err 7", "err 4 before err 7",
-                   "err 6 before heap err 1", "0x60000", "0x20000"):
+                   "INTERN miss at S=512 -> err 6 before heap err 1",
+                   "present NIL -> 0x60000; miss -> 0x20000"):
         assert needle in words, needle
     # the mutation sweep breaks the hp/S claim and this test must notice
     assert "hp 211" not in words

@@ -76,3 +76,4 @@ set -e
 cat build/vsim_m3.out
 grep -qx 'GATE M3 OK' build/vsim_m3.out
 [ "$status" -eq 0 ]
+PYTHONPATH=src .venv/bin/python tools/m3_legacy.py

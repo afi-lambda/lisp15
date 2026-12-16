@@ -117,6 +117,22 @@ def test_m3_apval_and_function_properties_are_independent():
     assert got[15]["writes"] == [("heap", 213, 0x40348002a)], got[15]["writes"]
     assert [g["q"] for g in got[16:19]] == [0x40001, 0x4002A, 0x40009], got[16:19]
 
+    # a positive property transaction whose subject, indicator and value are all
+    # newly interned symbols
+    got = Machine().run([
+        pack_request("B"),                     # symbol 26 -> 0x2001A
+        pack_request("C"),                     # symbol 27 -> 0x2001B, hp 214
+        {"cmd": CMD_PROPERTY_PUT, "a": 0x2001A, "b": 0x2001B, "din": 0x2001B},
+        {"cmd": CMD_PROPERTY_GET, "a": 0x2001A, "b": 0x2001B},
+        {"cmd": CMD_PROPERTY_GET, "a": 0x2001B, "b": 0x2001A},
+    ])
+    assert got[0]["q"] == 0x2001A and got[1]["q"] == 0x2001B, got[:2]
+    assert got[1]["hp"] == 213 and got[1]["s"] == 28, got[1]
+    assert got[2]["err"] == ERR_OK and got[2]["q"] == 0x2001B, got[2]
+    assert got[2]["hp"] == 215 and got[2]["writes"][-1][:2] == ("syms", 26), got[2]
+    assert got[3]["q"] == 0x6001B, got[3]
+    assert got[4]["q"] == NIL, got[4]
+
 
 def test_m3_property_put_replaces_in_place_without_allocating():
     """M3SIM-09 - replace
@@ -244,6 +260,9 @@ def test_m3_updates_refuse_protected_entries_with_priority_over_heap_full():
     malformed = [
         {"cmd": CMD_APVAL_SET, "a": NIL, "din": 0x2001A},        # dead value
         {"cmd": CMD_APVAL_SET, "a": NIL, "din": one | (1 << 20)},  # upper din bits
+        {"cmd": CMD_APVAL_SET, "a": 0x20012, "din": one | (1 << 89)},  # bit 89
+        {"cmd": CMD_PROPERTY_PUT, "a": 0x20012, "b": 0x20008,
+         "din": one | (1 << 89)},                               # bit 89 on PUT
         {"cmd": CMD_PROPERTY_PUT, "a": 0x20012, "b": PNAME_IND,
          "din": 0x2001A},                                       # dead value + PNAME
         {"cmd": CMD_PROPERTY_PUT, "a": 0x10000, "b": PNAME_IND, "din": one},
@@ -253,6 +272,17 @@ def test_m3_updates_refuse_protected_entries_with_priority_over_heap_full():
         got = Machine().run_one(step)
         assert got["err"] == ERR_INVALID and got["writes"] == [], (step, got)
         assert got["q"] == PRIME_Q, got
+    # at full heap the read-only guard still wins over heap-full (err 7, not 1)
+    full_guard = Machine(hp=4096).run([
+        {"cmd": CMD_PROPERTY_PUT, "a": NIL, "b": APVAL_IND, "din": NIL,
+         "q": PRIME_Q},
+        {"cmd": CMD_PROPERTY_PUT, "a": NIL, "b": PNAME_IND, "din": NIL,
+         "q": PRIME_Q},
+        {"cmd": CMD_APVAL_SET, "a": T, "din": NIL, "q": PRIME_Q},
+    ])
+    for g in full_guard:
+        assert g["err"] == ERR_READ_ONLY and g["writes"] == [], g
+        assert g["q"] == PRIME_Q and g["hp"] == 4096, g
     # old values still readable after the refused writes
     got = Machine().run([
         {"cmd": CMD_PROPERTY_GET, "a": NIL, "b": APVAL_IND},
@@ -426,6 +456,32 @@ def test_m3_intern_returns_boot_symbols_without_writing():
     assert got["err"] == ERR_OK and got["q"] == T, got
 
 
+def test_m3_transaction_trace_publishes_in_order_and_accepts_earliest():
+    """M3SIM-11 - publication trace and earliest reissue
+    Claims: INTERN A writes heap rows 207, 208, 209, then names 26, then syms 26; hp 207 and S 26 hold on every done-low cycle and become 210 and 27 on the done-high cycle; done drops on the next edge; a request asserted while done is high latches on the next edge and completes
+    """
+    hist = Machine().trace_step(pack_request("A"))
+    writes = [w for h in hist for w in h["writes"]]
+    assert writes == [
+        ("heap", 207, 0x800000041),
+        ("heap", 208, 0x403460002),
+        ("heap", 209, 0x8000100cf),
+        ("names", 26, 0x100000000000000000000000000000041),
+        ("syms", 26, 0x201a01a),
+    ], writes
+    done_i = next(i for i, h in enumerate(hist) if h["done"])
+    pre = hist[:done_i]
+    assert pre and all(h["hp"] == 207 and h["s"] == 26 for h in pre), hist
+    done_high = hist[done_i]
+    assert done_high["hp"] == 210 and done_high["s"] == 27, done_high
+    assert done_high["q"] == 0x2001A, done_high
+    assert hist[done_i + 1]["done"] == 0, "done did not drop on the next edge"
+    assert hist[done_i + 1]["hp"] == 210 and hist[done_i + 1]["s"] == 27
+    out = Machine().run_earliest([pack_request("NIL"), pack_request("NUMBERP")])
+    assert [o["done_seen"] for o in out] == [None, 1], out
+    assert [o["q"] for o in out] == [NIL, 0x20019], out
+
+
 def test_m3_inherits_the_m2_commands_with_three_clocks():
     """M3LEG-01 - M3 keeps the legacy M1/M2 command contracts
     Claims: CONS, CAR, CDR, READ_HEAP, READ_SYM, READ_NAME, DEREF, CHECK, ATOM, NULL, EQ, PUSH, POP and READ_STACK keep their three-edge timing and results on M3; unknown code 23 returns err 5 with no writes
@@ -465,7 +521,7 @@ def test_m3_intern_rejects_a_malformed_name_packet():
     """
     bad = [
         pack_request("", length=0),
-        pack_request("A", length=17, slots={16: 0x41}),
+        pack_request("", length=17),
         pack_request("NIL", reserved=1),
         pack_request("NIL", slots={3: ord("X")}),
     ]

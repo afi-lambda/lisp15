@@ -1,10 +1,13 @@
 # M3 — symbols and properties
 
 Version 0.1, 2026-12-16. Machine-readable twin: `m3-spec.json`. Validator:
-`tools/m3_spec.py --check`. Status: **implemented in simulation** — `lisp15.m3.M3`
-passes M3SIM-01..10 in Amaranth simulation and the independent Verilator gate
-`tools/gate_m3_sim.sh`; synthesis is measured by `tools/synth_m3.py`. There is no M3
-board build or board verdict: M2Board, `wire.py` and `m2_hw.py` are untouched.
+`tools/m3_spec.py --check` (with `--require-manifest` the synthesis manifest is
+enforced). Status: **implemented in simulation** — `lisp15.m3.M3` passes M3SIM-01..11
+in Amaranth simulation; the emitted Verilog runs the named subset in the independent
+Verilator gate `tools/gate_m3_sim.sh` (an emitted-RTL simulation, not a mapped-memory
+test); synthesis is measured by `tools/synth_m3.py` and checked from
+`build/m3_synth.inputs`. There is no M3 board build or board verdict: M2Board,
+`wire.py` and `m2_hw.py` are untouched.
 
 This file fixes what M3 adds without an evaluator: symbols interned and inspected
 by harness commands, property lists, APVAL, and write protection.
@@ -28,7 +31,8 @@ Errata recorded without editing the accepted M0-R2 file (its acceptance hash
 fixnum characters in this profile (the decoder and image use fixnums, not
 CHARACTER-tag words), and §9's fixture labels `0x20020` / `0x20040` ("FUNCTION
 32/64") are typographical: with bit 15 clear they are SYMBOL 32/64; the valid
-FUNCTION words the tests use are `0x28020` / `0x28040`.
+FUNCTION words the tests use are `0x28020`; `0x28040` is the out-of-range FUNCTION 64 word (index 64 is past the
+symbol/function table and is invalid).
 
 ## 2. Commands
 
@@ -75,19 +79,25 @@ replacement. This is not a claim of full historical `PUTPROP` compatibility.
 
 M3-04 and M3-05 are checked in simulation: literal fixture expectations are
 validated against the layout and boot image by `tools/m3_fixtures.py --check`
-(`docs/m3/M3-FIXTURES.md`), and the tests drive the machine through
-`tools/m3_run.py` with write-strobe logs. The independent gate
+(`docs/m3/M3-FIXTURES.md` is a representative table rendered from the JSON and checked
+for parity; the behavioral tests carry their own transcribed literals and do not
+execute the JSON), and the tests drive the machine through `tools/m3_run.py` with
+write-strobe logs and a directed trace of publication. The independent gate
 `tools/gate_m3_sim.sh` runs a hand-written Verilator bench against the emitted M3
-Verilog, observing RAM read/write probes for intern miss and hit, raw name/symbol/
-heap readback, lookup beyond the first pair, present NIL versus miss, insertion,
-replacement, a protected refusal and an input-retarget attempt while busy.
+Verilog, observing RAM probes for intern miss and hit, raw name/symbol/heap readback
+after priming q, lookup beyond the first pair, present NIL versus miss, insertion,
+replacement, a protected refusal, and an input-retarget attempt while busy, plus
+`tools/m3_legacy.py` for the M2 overlap. A FUNCTION-tag word is well formed but not a
+live update value in M3; the function indicators are ordinary symbols.
 
 M3-06 is the synthesis record measured by `tools/synth_m3.py` (LFE5U-25F):
-10220 cells, 7050 LUT4, 715 TRELLIS_FF, 11 DP16KD and 1440 TRELLIS_DPR16X4.
-The heap maps to 8 DP16KD and the stack to 3; the writable names and symbol
-stores map to distributed RAM, so the earlier ~16 EBR estimate is not what the
-mapper produced. Post-route Fmax and programmed-memory behaviour are **not
-measured** at this exit; the synthesis record is in `docs/m3/M3-SYNTHESIS.md`.
+10220 cells, 7050 LUT4, 715 TRELLIS_FF, 11 DP16KD, 0 PDPW16KD and 1440
+TRELLIS_DPR16X4. The heap maps to 8 DP16KD and the stack maps through the PDPW16KD
+template into the 11 DP16KD final total; the writable names and symbol stores map to
+distributed RAM, so the earlier ~16 EBR estimate is not what the mapper produced and
+the LUT count is not decomposed by logic function. Post-route Fmax and
+programmed-memory behaviour are **not measured** at this exit; the synthesis record is
+in `docs/m3/M3-SYNTHESIS.md`.
 
 M3-07: the board is deferred. `wire.py`, M2Board and `m2_hw.py` are unchanged, no
 M3 bitstream was loaded and no board rerun is M3 evidence. M3-08: M3 requires

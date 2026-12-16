@@ -140,8 +140,12 @@ def main():
     digests[log] = hashlib.sha256(open(log, "rb").read()).hexdigest()
     record = {"tool": {"yosys": version, "script": SCRIPT},
               "stat": {"cells": stat["cells"],
+                       "LUT4": cells.get("LUT4", 0),
+                       "TRELLIS_FF": cells.get("TRELLIS_FF", 0),
                        "DP16KD": cells.get("DP16KD", 0),
-                       "PDPW16KD": cells.get("PDPW16KD", 0)},
+                       "PDPW16KD": cells.get("PDPW16KD", 0),
+                       "TRELLIS_DPR16X4": cells.get("TRELLIS_DPR16X4", 0),
+                       "kinds": cells},
               "files": digests}
     open(manifest + ".partial", "w").write(json.dumps(record, indent=2) + "\n")
     os.replace(manifest + ".partial", manifest)
