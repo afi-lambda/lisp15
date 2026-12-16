@@ -4,7 +4,9 @@ Target: Colorlight 5A-75B, Lattice ECP5 LFE5U-25F, Amaranth 0.5.8.
 
 Status: M0 v1.2 and its 18-bit revision M0-R2 accepted; M1 re-encoded at 18 bits,
 simulated and accepted at Level 2. M2 (CAR, CDR) implemented in simulation and run on
-the 5A-75B over its serial channel (`docs/m2/M2-HARDWARE.md`). No evaluator yet.
+the 5A-75B over its serial channel (`docs/m2/M2-HARDWARE.md`). M3 (symbols and
+properties) implemented in simulation and synthesis only (`docs/m3/M3-SPEC.md`); no
+M3 board build exists. No evaluator yet.
 
 Documents
 
@@ -19,6 +21,10 @@ Documents
   machine-readable twin and `tools/m2_spec.py --check` as the validator
 - `docs/m2/M2-HARDWARE.md`, the M2 board channel: pins, framed protocol, gates, and the
   board run
+- `docs/m3/M3-SPEC.md` and `docs/m3/m3-spec.json`, the M3 claims, commands, update
+  policy and measured resource record, validated by `tools/m3_spec.py --check`
+- `docs/m3/M3-FIXTURES.md` and `docs/m3/m3-fixtures.json`, the M3SIM fixture table,
+  validated by `tools/m3_fixtures.py --check`
 - `docs/TDD.md`, the test-first rule for M2 onward
 - `docs/arch/`, generated figures, their contract, how to regenerate them
 - `docs/review/` review transcripts, notes, acceptance hashes
@@ -32,18 +38,22 @@ Code
     src/lisp15/uart.py      8N1 UART, synchronised receive, armed on idle
     src/lisp15/wire.py      the board's frame constants and pure builders/parsers
     src/lisp15/board.py     M2Bench, M2Board (pins), EchoTop
+    src/lisp15/m3.py        M3: symbols, properties, APVAL, M3Probe
 
 Tests
 
     pytest -q
 
-91 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
+109 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
 runs before every other M1 fixture. From M2 the tests are written first; see
 `docs/TDD.md`.
 
 Independent gate
 
     sh tools/gate_sim.sh
+    sh tools/gate_m3_sim.sh
+    PYTHONPATH=src .venv/bin/python tools/m3_spec.py --check
+    PYTHONPATH=src .venv/bin/python tools/m3_fixtures.py --check
 
 Synthesises, then runs the emitted Verilog under Verilator against a
 hand-written testbench, because the Amaranth simulation shares its model with
@@ -53,6 +63,7 @@ Synthesis
 
     mkdir -p build
     PYTHONPATH=src .venv/bin/python tools/synth_m1.py
+    PYTHONPATH=src .venv/bin/python tools/synth_m3.py
 
 Current M1: 546 LUT4, 268 FF, 14 EB, 1004 cells, and the block RAMs per region
 as the netlist counts them - heap 8, stack 3, names 2, syms 1, none for the
@@ -91,11 +102,12 @@ Figures
     .venv/bin/python tools/render_legality.py
     .venv/bin/python tools/render_traces.py
     .venv/bin/python tools/render_m2.py
+    .venv/bin/python tools/render_m3.py
     .venv/bin/python tools/check_figure_contract.py
     .venv/bin/python tools/check_panels_clean.py
     .venv/bin/python -m pytest tests/test_figures.py
 
-Eight figures in `docs/arch/`, read in order: the floor plan (seven regions at
+Nine figures in `docs/arch/`, read in order: the floor plan (seven regions at
 one scale, filled to occupancy, with the block RAMs the netlist actually
 instantiates), the word plane (all 262144 object words coloured by CHECK and
 DEREF, where exactly one cell changes when the heap top moves), the boot image
@@ -103,17 +115,21 @@ DEREF, where exactly one cell changes when the heap top moves), the boot image
 end), one command in three clocks, all sixteen codes as footprints, the legality
 table as its appendix, and the two-command trace.
 
-`tools/check_panels_clean.py` renders all eight out of tree and compares them with
+`tools/check_panels_clean.py` renders all nine out of tree and compares them with
 the bytes committed at `HEAD`. Bytes are not claims - a panel can regenerate exactly
 and still be misread - so the gate then runs `tools/mutate_figures.py` on those same
-rendered bytes: 29 named claims, each broken in one respect and each required to
+rendered bytes: 30 named claims, each broken in one respect and each required to
 make its own test fail. The sweep first establishes that a no-op round-trip through
 the same write path passes, so a kill cannot be the round-trip; a mutation that
 changes nothing is reported as such, not as a kill. It is a floor, not a proof.
 
 The eighth figure is the M2 dispatch panel: it takes its head-line from the spec's
 own `status`, so it says on its face that M2 is implemented and its board smoke test is
-recorded (`docs/m2/M2-HARDWARE.md`).
+recorded (`docs/m2/M2-HARDWARE.md`). The ninth is the M3 symbols-and-properties panel,
+drawn from `docs/m3/m3-fixtures.json` and the M3 spec: it states implemented in simulation
+with the board deferred and the measured synthesis counts; its guard and lookup
+annotations are derived from the fixture table, and the M3 tests carry their own
+transcribed literals.
 
 The numbers, words and verdicts in them come from `tools/figures_model.py`, which
 asserts them against the module, the boot image and the mapped netlist before

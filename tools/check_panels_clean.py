@@ -24,14 +24,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 
 PANELS = ("render_floorplan", "render_wordplane", "render_bootimage", "render_command",
-          "render_atlas", "render_legality", "render_traces", "render_m2")
+          "render_atlas", "render_legality", "render_traces", "render_m2",
+          "render_m3")
 
 # every panel the tree carries: seven for M1, whose atlas writes m1-commands.svg and whose
 # command panel writes m1-command.svg, and the M2 dispatch panel. A panel that is drawn but
 # not compared here would be the one that drifts.
 EXPECTED = ("m1-floorplan.svg", "m1-wordplane.svg", "m1-bootimage.svg",
             "m1-command.svg", "m1-commands.svg", "m1-legality.svg", "m1-traces.svg",
-            "m2-dispatch.svg")
+            "m2-dispatch.svg", "m3-symbols.svg")
 
 
 def snapshot():
@@ -90,6 +91,27 @@ def main():
         build = subprocess.run([sys.executable, os.path.join(HERE, "synth_m2.py")],
                                capture_output=True, text=True, cwd=ROOT, env=env)
         assert build.returncode == 0, ("synth_m2", build.stderr[-800:])
+    # the M3 synthesis manifest is checked by tests/test_m3_spec.py; build it here when
+    # absent or stale so the panel gate's pytest run checks an actual artifact
+    m3_inputs = os.path.join(ROOT, "build", "m3_synth.inputs")
+    m3_ok = os.path.exists(m3_inputs)
+    if m3_ok:
+        import json as _json
+        rec = _json.load(open(m3_inputs))
+        for rel, digest in rec.get("files", {}).items():
+            full = os.path.join(ROOT, rel)
+            if not os.path.exists(full):
+                m3_ok = False
+                break
+            import hashlib as _hashlib
+            if _hashlib.sha256(open(full, "rb").read()).hexdigest() != digest:
+                m3_ok = False
+                break
+    if not m3_ok:
+        env = dict(os.environ, PYTHONPATH=os.path.join(ROOT, "src"))
+        build = subprocess.run([sys.executable, os.path.join(HERE, "synth_m3.py")],
+                               capture_output=True, text=True, cwd=ROOT, env=env)
+        assert build.returncode == 0, ("synth_m3", build.stderr[-800:])
 
     reference = {}
     for name in EXPECTED:
@@ -139,7 +161,8 @@ def main():
 def panel_owner(name):
     """Which generator writes a given panel, for a useful failure message."""
     return {"m1-commands.svg": "render_atlas", "m1-command.svg": "render_command",
-            "m2-dispatch.svg": "render_m2"}.get(name, "render_" + name[3:-4])
+            "m2-dispatch.svg": "render_m2", "m3-symbols.svg": "render_m3"
+            }.get(name, "render_" + name[3:-4])
 
 
 if __name__ == "__main__":

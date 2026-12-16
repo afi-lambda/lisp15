@@ -1,0 +1,12 @@
+Review PR #9 (branch feat/m3-symbols, head a090bdc, base main e59a090) in the lisp15 repo: milestone M3 "symbols and properties". The plan was produced by openai/gpt-6.2-sol earlier; the implementation follows docs/TDD.md (red-first with recorded red reasons), docs/m2 conventions, the M0-R2 18-bit layout and the M2 hardware boundary (M2 board tops/protocol untouched).
+
+Attached: full diff e59a090..a090bdc, src/lisp15/m3.py, tests/test_m3.py, tests/test_m3_spec.py, docs/m3/M3-SPEC.md, docs/m3/m3-spec.json, docs/m3/M3-FIXTURES.md, docs/m3/m3-fixtures.json, docs/m3/M3-SYNTHESIS.md, tools/m3_run.py, tools/m3_spec.py, tools/m3_fixtures.py, tools/gate_m3_sim.sh, tools/tb_m3.v, tools/synth_m3.py, tools/render_m3.py, docs/review/NOTES.md, docs/arch/CONTRACT.md, README.md.
+
+Gate results at a090bdc: 108 tests passed; gate_sim OK; gate_echo OK+SELFTEST OK; gate_m3_sim OK (Verilator bench with RAM probes); check_m1_frozen identical; m2_spec/m3_spec/m3_fixtures checks pass; figure contract complete; check_panels_clean: 9 panels reproduce HEAD bytes and 30/30 named claims fail when broken; m2_hw --plan/--sim 24/24; synth_m3: 10220 cells, 7050 LUT4, 715 FF, 11 DP16KD, 1440 TRELLIS_DPR16X4.
+
+Please review critically for blockers before merge:
+- correctness against the M3 scope/claims and M0-R2 layouts (INTERN packet packing/validation, allocation ordering/publication, dynamic S liveness, property list walk/insert/replace, APVAL/function indicators, error priority 4 before 7, 6 before 1, write protection, read-only NIL/T APVAL and PNAME, 90-bit din upper bits, q zero extension, done/cycle semantics, preserving legacy M1/M2 commands);
+- TDD evidence honesty (which fixtures were red-first vs pins with mutations; missing coverage or over-claims in M3-SPEC/M3-FIXTURES/M3-SYNTHESIS/README/NOTES; the M3-09 historical gate is still a commitment);
+- independent gate quality (does gate_m3_sim.sh actually fail on defects, does tb_m3 cover the claimed cases, is the probe honest, is the input-retarget test meaningful);
+- whether any required plan item is missing or over-claimed (board deferral, synthesis estimate discrepancy, figure panel, M2 protocol untouched, M0-R2 errata annotation rather than edit);
+- risks/decisions that should block merge vs follow-up. Give a clear verdict: merge, or list exact blockers with file/line and why.

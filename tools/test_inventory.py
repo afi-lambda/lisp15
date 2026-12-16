@@ -24,11 +24,14 @@ ORDER = [
     "NAME", "REGION", "BOOT", "GOLDEN",
     "FIG-01", "FIG-02", "FIG-03", "FIG-04", "FIG-05", "FIG-06",
     "FIG-07", "FIG-08", "FIG-09", "FIG-10", "FIG-11", "FIG-12", "FIG-L01",
-    "FIG-13", "FIG-14", "FIG-15", "FIG-16", "FIG-17",
+    "FIG-13", "FIG-14", "FIG-15", "FIG-16", "FIG-17", "FIG-18",
     "M2-01", "M2-02", "M2-03", "M2-04", "M2-05", "M2-06", "M2-07", "M2-11",
     "M2FX-01", "M2FX-02", "M2FX-03",
     "M2-F01", "M2-F02", "M2-F03",
-    "M2HW-01", "M2HW-02", "M2HW-03", "M2HW-04", "M2HW-05", "M2HW-06", "M2HW-07", "M2HW-08",
+    "M2HW-01", "M2HW-02", "M2HW-03", "M2HW-04", "M2HW-05", "M2HW-06", "M2HW-07", "M2HW-08", "M2HW-09",
+    "M3-01", "M3-02", "M3-03", "M3-04",
+    "M3SIM-01", "M3SIM-02", "M3SIM-03", "M3SIM-04", "M3SIM-05",
+    "M3SIM-06", "M3SIM-07", "M3SIM-08", "M3SIM-09", "M3SIM-10", "M3SIM-11", "M3LEG-01",
 ]
 
 
