@@ -978,3 +978,21 @@ The tenth rereview held `564e6d2` with three items; the RTL was again not in que
 
 Clean-build gates on `132a6d8`: 8 panels, 29/29 sweep, 82 tests, GATE SIM OK, freeze
 identical to 25b2c6f.
+
+
+## M2 rereview eleven - the version guard, and the merge verdict (2026-12-16)
+
+The eleventh rereview held `23e12d0` on one point: `synth_m2` read `yosys -V`'s stripped
+stdout without checking its exit status or that it was a single-line version, so a failed
+`-V` with valid statistics published a version-less manifest the validator then refused
+(the same producer/consumer mismatch, in the header). Both `synth_m2` and `synth_m1` now
+require exit 0 and a nonempty single-line version; test: a stubbed `-V` that exits 0 with
+empty output while the synthesis prints valid statistics makes `synth_m2` exit nonzero,
+say "version" in its output, and write neither log nor manifest. Two prose nits fixed: the
+ghost paragraph says what is checked (allowed set, three named entries, no completeness
+claim); the closing paragraph says a commitment becomes a claim of the kind its check
+supports.
+
+Clean-build gates on `d4637b5`: 8 panels, 29/29 sweep, 83 tests, GATE SIM OK, freeze
+identical to 25b2c6f, contract complete, 51 fixtures, inventory 83. The reviewer's verdict
+on this result: merge PR #7.
