@@ -1,9 +1,10 @@
 # M2 — elementary operations
 
-Version 0.3, 2026-12-15. Machine-readable twin: `m2-spec.json`. Validator:
-`tools/m2_spec.py --check`. Status: **implemented in simulation** — the two commands
-exist as `lisp15.m1.M2`, 51 fixtures run against them in `tests/test_m2.py`, and
-nothing has been on a board.
+Version 0.3, 2026-12-16. Machine-readable twin: `m2-spec.json`. Validator:
+`tools/m2_spec.py --check`. Status: **implemented** — the two commands exist as
+`lisp15.m1.M2`, 51 fixtures run against them in `tests/test_m2.py`, and the machine ran
+on the Colorlight 5A-75B in a recorded board smoke test (the M2 hardware note in
+`docs/m2/`; the run's manifest and verdict are retained there).
 
 M1 delivered objects, the boot image and sixteen commands. M2 delivers the two
 operations the language calls elementary that M1 lacks: CAR and CDR. It is a small
@@ -202,7 +203,8 @@ encoding breaks the suite rather than the drawing. When M2 RTL exists, each
 `tools/m2_run.py` runs all 51 fixtures on the machine — the tests call that runner, and the
 panel calls it before it is allowed to say "simulated". The machine also runs on the
 board: the M2 hardware note in `docs/m2/` describes the framed serial channel, the pins
-and the gates, and records the run (19/19 checks, twice, from an SRAM-loaded bitstream). M2 synthesises to 567 LUT4 / 269 FF / 14 DP16KD against M1's 546 LUT4 / 268 FF, so the
+and the gates, and records the run (24/24 checks, 14 of 18 codes, from an SRAM-loaded
+bitstream; manifest and verdict retained there). M2 synthesises to 567 LUT4 / 269 FF / 14 DP16KD against M1's 546 LUT4 / 268 FF, so the
 two commands cost 21 LUTs and one more register — which register that is has not been
 attributed — and no new block RAM. The validator asserts the block-RAM
 counts and their delta: 14 read structurally from the M1 mapped netlist and 14 from the
@@ -219,9 +221,13 @@ this tree, strips Amaranth's source-location annotations - the only difference, 
 sides, zero differences. That is a statement about the emitted Verilog for the default
 wrapper, not about behaviour of the legacy opcodes on the widened port; the differential
 test and the Verilator bench are what cover that. The M2 bitstream and host channel now
-exist: the M2 machine ran on the Colorlight 5A-75B over the board's serial line, 19/19
-checks twice (the M2 hardware note in `docs/m2/`), and the panel banner says so. The board build is
-not the probe synthesis: tools/synth_board.py reports 1734 TRELLIS_COMB, 624 TRELLIS_FF,
-14 DP16KD and 58.02 MHz post-route at the 25 MHz constraint for M2Board with its UARTs and
-protocol. What remains open is the interactive terminal (reader, evaluator, printer) and
-flash persistence; no claim here rests on either.
+exist: the M2 machine ran on the Colorlight 5A-75B over the board's serial line in a
+recorded smoke test, 24/24 checks (the M2 hardware note in `docs/m2/`; manifest and
+verdict retained there), and the panel banner says so. The board build is
+not the probe synthesis: tools/synth_board.py reports 1700 TRELLIS_COMB, 624 TRELLIS_FF,
+14 DP16KD and a 57.80 MHz post-route estimate at the 25 MHz constraint for M2Board with
+its UARTs and protocol — an estimate, not a measured maximum board clock. The panel
+banner ("board smoke test recorded") and the contract row point at that retained run; the
+portable panel gate re-reads the spec and regenerates the drawing, it does not reproduce
+the board run. What remains open is the interactive terminal (reader, evaluator, printer)
+and flash persistence; no claim here rests on either.

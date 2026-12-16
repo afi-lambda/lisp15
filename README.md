@@ -37,7 +37,7 @@ Tests
 
     pytest -q
 
-89 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
+91 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
 runs before every other M1 fixture. From M2 the tests are written first; see
 `docs/TDD.md`.
 
@@ -71,11 +71,12 @@ Hardware (M2 on the 5A-75B)
     openFPGALoader -b colorlight --cable-index 1 --freq 100000 build/m2_board.bit
     .venv/bin/python tools/m2_hw.py --plan                 # model only, no port
     .venv/bin/python tools/m2_hw.py --sim                  # byte bench, no hardware
-    .venv/bin/python tools/m2_hw.py --port /dev/ttyUSB1 --bitstream build/m2_board.bit
-    sh tools/gate_echo.sh                                  # bit-banged Verilog echo test
+    .venv/bin/python tools/m2_hw.py --port /dev/ttyUSB1 --bitstream build/m2_board.bit --program
+    sh tools/gate_echo.sh --selftest                       # bit-banged Verilog echo test
 
-`--cable-index 1` selects the Colorlight's FTDI when the Tang Nano's debugger is also on
-the hub; `--freq 100000` is the JTAG clock that loads reliably on this bench. The pins are
+`--program` runs `openFPGALoader -b colorlight --cable-index 1 --freq 100000` on the
+hashed bitstream and then opens the port; `--cable-index 1` selects the Colorlight's
+FTDI when the Tang Nano's debugger is also on the hub. The pins are
 `tools/colorlight_5a_75b.lpf` (P6 clk, P11 tx, M13 rx) and the build refuses a constraint
 file that omits a port. See `docs/m2/M2-HARDWARE.md`.
 
@@ -111,7 +112,8 @@ the same write path passes, so a kill cannot be the round-trip; a mutation that
 changes nothing is reported as such, not as a kill. It is a floor, not a proof.
 
 The eighth figure is the M2 dispatch panel: it takes its head-line from the spec's
-own `status`, so it says on its face that M2 is implemented and ran on the board.
+own `status`, so it says on its face that M2 is implemented and its board smoke test is
+recorded (`docs/m2/M2-HARDWARE.md`).
 
 The numbers, words and verdicts in them come from `tools/figures_model.py`, which
 asserts them against the module, the boot image and the mapped netlist before

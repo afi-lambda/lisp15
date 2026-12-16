@@ -12,11 +12,27 @@ received is a byte sent back. If the echo comes back, the pins, baud and cable a
 good, and any later failure belongs to the machine or the protocol; if not, nothing in
 the framed channel can be blamed for interpreting it wrong.
 
-The reset is a power-on counter in a reset-less domain, released after
-``power_on_cycles`` edges: the machine's registers carry their start values as Amaranth
-``init`` values (``hp`` = the image's 207, the FSM in IDLE, ``done`` low), and the
-protocol starts in WAIT_SYNC. Without it every flop would start at whatever the
-configuration stream left, which is what the init values assume away.
+The reset is a power-on counter in a reset-less ``por`` domain. The resettable ``sync``
+registers are held in synchronous reset for the first ``power_on_cycles - 1`` rising edges
+(15 by default) and released after that edge: the machine's registers take their Amaranth
+``init`` values (``hp`` = the image's 207, the FSM in IDLE, ``done`` low) and the protocol
+starts in WAIT_SYNC. The ``por`` counter itself is not reset. Without this every flop
+would start at whatever the configuration stream left, which is what the init values
+assume away.
+
+The framed channel is a stop-and-wait bench protocol, not a queue:
+
+- one request at a time: a reply is sent before the next request is accepted, and a byte
+  that arrives while the protocol is executing or transmitting a reply is not queued (the
+  host waits for the 30-byte reply);
+- a request is a fixed 21 bytes and the sync byte is looked for only in WAIT_SYNC; a
+  partial request leaves the protocol in PAYLOAD with no timeout, and the next sync byte
+  is consumed as a payload byte (0xA5 is legal payload), so loss of framing needs a
+  reconfiguration or reset before retrying;
+- the request slots are the full bytes: ``a`` is 24 bits, ``b`` 24 bits, ``din`` 96 bits,
+  and the machine uses the low 18, 18 and 90 bits. The high bits of each slot are ignored
+  padding; the host builder refuses a value that does not fit, and ``wire.parse_request``
+  returns the full slots.
 """
 
 from amaranth import Array, Cat, ClockDomain, ClockSignal, Const, Elaboratable, Module, ResetSignal, Signal
@@ -239,7 +255,13 @@ class M2Board(Elaboratable):
         por = Signal(range(self.power_on_cycles), init=0)
         with m.If(por + 1 < self.power_on_cycles):
             m.d.por += por.eq(por + 1)
-        m.d.comb += ResetSignal("sync").eq(por + 1 < self.power_on_cycles)
+        # high for the first power_on_cycles - 1 edges: one more is spent in the
+        # reset register itself before the first real edge
+        self.reset_active = Signal(name="sync_reset")
+        m.d.comb += [
+            self.reset_active.eq(por + 1 < self.power_on_cycles),
+            ResetSignal("sync").eq(self.reset_active),
+        ]
 
         m.submodules.rx = rx = UartRx(clk_freq=self.clk_freq, baud=self.baud)
         m.submodules.tx = tx = UartTx(clk_freq=self.clk_freq, baud=self.baud)
@@ -256,6 +278,47 @@ class M2Board(Elaboratable):
         return m
 
 
+class EchoBench(Elaboratable):
+    """One byte in flight: a byte received is sent back, the next waits or overruns.
+
+    Byte interface (rx_data/rx_strobe, tx_data/tx_strobe/tx_ready), so the simultaneous
+    dequeue and enqueue case can be driven directly: when the pending byte is handed to
+    the transmitter on the same edge a new byte arrives, the transmitter sees the old one
+    and the new one stays pending. A byte arriving while a pending byte cannot leave
+    sets ``overrun`` and does not replace it.
+    """
+
+    def __init__(self):
+        self.rx_data = Signal(8)
+        self.rx_strobe = Signal()
+        self.tx_data = Signal(8)
+        self.tx_strobe = Signal()
+        self.tx_ready = Signal()
+        self.overrun = Signal()
+        self.ports = [self.rx_data, self.rx_strobe, self.tx_ready,
+                      self.tx_data, self.tx_strobe]
+
+    def elaborate(self, platform):
+        m = Module()
+        holding = Signal(8)
+        pending = Signal()
+        deq = Signal()
+        m.d.comb += [
+            deq.eq(pending & self.tx_ready),
+            self.tx_data.eq(holding),
+            self.tx_strobe.eq(deq),
+        ]
+        with m.If(self.rx_strobe & pending & ~self.tx_ready):
+            m.d.sync += self.overrun.eq(1)
+        with m.Elif(self.rx_strobe & (~pending | self.tx_ready)):
+            # enqueue; when deq is also high the old byte leaves on this edge and the
+            # new one takes its place, so the later `pending.eq(0)` cannot drop it
+            m.d.sync += [holding.eq(self.rx_data), pending.eq(1)]
+        with m.Elif(deq):
+            m.d.sync += pending.eq(0)
+        return m
+
+
 class EchoTop(Elaboratable):
     """The wire proof: one byte in flight, a byte received is a byte sent back."""
 
@@ -268,6 +331,7 @@ class EchoTop(Elaboratable):
         self.clk = Signal(name="clk")
         self.uart_rx = Signal()
         self.uart_tx = Signal()
+        self.bench = EchoBench()
         self.ports = [self.clk, self.uart_rx, self.uart_tx]
 
     def elaborate(self, platform):
@@ -280,23 +344,19 @@ class EchoTop(Elaboratable):
         por = Signal(range(self.power_on_cycles), init=0)
         with m.If(por + 1 < self.power_on_cycles):
             m.d.por += por.eq(por + 1)
-        m.d.comb += ResetSignal("sync").eq(por + 1 < self.power_on_cycles)
+        self.reset_active = Signal(name="sync_reset")
+        m.d.comb += [
+            self.reset_active.eq(por + 1 < self.power_on_cycles),
+            ResetSignal("sync").eq(self.reset_active),
+        ]
 
         m.submodules.rx = rx = UartRx(clk_freq=self.clk_freq, baud=self.baud)
         m.submodules.tx = tx = UartTx(clk_freq=self.clk_freq, baud=self.baud)
-        holding = Signal(8)
-        pending = Signal()
-        self.overrun = Signal()
-        m.d.comb += [rx.rx.eq(self.uart_rx), self.uart_tx.eq(tx.tx)]
-        with m.If(rx.strobe):
-            with m.If(pending & ~tx.ready):
-                m.d.sync += self.overrun.eq(1)
-            with m.Else():
-                m.d.sync += [holding.eq(rx.data), pending.eq(1)]
+        m.submodules.bench = bench = self.bench
         m.d.comb += [
-            tx.data.eq(holding),
-            tx.strobe.eq(pending & tx.ready),
+            rx.rx.eq(self.uart_rx), self.uart_tx.eq(tx.tx),
+            bench.rx_data.eq(rx.data), bench.rx_strobe.eq(rx.strobe),
+            tx.data.eq(bench.tx_data), tx.strobe.eq(bench.tx_strobe),
+            bench.tx_ready.eq(tx.ready),
         ]
-        with m.If(pending & tx.ready):
-            m.d.sync += pending.eq(0)
         return m

@@ -998,47 +998,83 @@ identical to 25b2c6f, contract complete, 51 fixtures, inventory 83. The reviewer
 on this result: merge PR #7.
 
 
+
 ## M2 hardware - the board answers (2026-12-16)
 
-M2 ran on the Colorlight 5A-75B. `tools/m2_hw.py` (the gate) and `docs/m2/M2-HARDWARE.md`
-hold the details; this is the short account.
+M2 ran on the Colorlight 5A-75B in a recorded smoke test. `docs/m2/M2-HARDWARE.md` holds
+the protocol, the pins, the gates and the coverage; the run's manifest and verdict are
+retained at `docs/m2/m2-board-manifest.json` and `docs/m2/m2-board-verdict.json`.
 
-- **Design.** `src/lisp15/uart.py` (8N1 at 115200, synchronised receive armed on idle),
-  `src/lisp15/wire.py` (the frame constants and pure builders/parsers, imported by both
-  ends), `src/lisp15/board.py` (`M2Bench` = M2 machine + protocol FSM with byte
-  interface; `M2Board` = it behind the two UARTs, a power-on reset counter and the
-  three pins; `EchoTop` = the wire probe, byte in = byte out).
-- **Pins.** `tools/colorlight_5a_75b.lpf`: clk P6, uart_tx P11, uart_rx M13 (pull-up),
-  25 MHz. The build driver `tools/synth_board.py` refuses an lpf that places no pin or
-  omits a port and never passes `--lpf-allow-unconstrained`.
-- **Protocol.** Request 21 bytes (sync 0xA5, cmd, a 3, b 3, din 12, sum 1); reply 30 bytes
-  (sync 0x5A, status, err, done, hp 2, sp 2, obj 3, q 18, sum 1). `0xFE` = IDENT answers
-  without touching the machine with magic 0x1A2 and `LISP15-M2-BOARD!`. Refused frames
-  answer status 1 (bad checksum) or 2 (unknown command) and change nothing.
-- **Gates.** 6 tests in `tests/test_m2_board.py` (wire round-trip and refusals; echo bit
-  by bit; protocol on the byte bench against the RTL's values on the boot image;
-  `M2Board` through the real UARTs bit by bit; the gate's plan/drift/refusals and byte
-  bench pass; the lpf places the three ports). `sh tools/gate_echo.sh` verifies the
-  emitted echo Verilog under Verilator, bit-banged on both lines: GATE ECHO OK.
-- **Build.** `tools/synth_board.py --top board`: 1734 TRELLIS_COMB, 624 TRELLIS_FF,
-  14 DP16KD, fmax 58.02 MHz at the 25 MHz constraint; manifest with pins, fmax,
-  utilization and source/artifact digests.
-- **Board run.** `openFPGALoader -b colorlight --cable-index 1 --freq 100000
-  build/m2_board.bit` (SRAM, flash untouched), then
-  `tools/m2_hw.py --port /dev/ttyUSB1 --bitstream build/m2_board.bit`:
-  **19/19 checks, twice** (2.5 s each, each after a re-flash). The sequence covers
-  READ_HEAP, dangling and live DEREF, CONS, READ_SYM, CAR, CDR, READ_NAME (1 and 22),
-  CHECK, ATOM, NULL, EQ identical and distinct, refused CAR(NIL), plus both negative
-  controls. Bitstream sha256 b05c95261c2568499e4f7ba3f12bf05adc942258753be32d6023133d4b5559e2.
-- **Bench notes.** With the Tang Nano debugger also on the hub, `openFPGALoader`
-  needs `--cable-index 1` (index 0 is the Gowin GW2A) and `--freq 100000` loads
-  reliably. The receive wire is the fragile part: the first attempts answered nothing
-  until the adapter's channel-B TX/RX jumpers were seated; `EchoTop` (or a beacon
-  variant) is the way to tell the wire from the design before blaming the core.
-- **Claims updated.** `m2-spec.json` status is `implemented`, `status_note` and
-  `M2-SPEC.md` say what ran and what remains (interactive terminal, flash persistence);
-  the M2 panel banner is regenerated and the panel gate passes.
-- **What it does not claim.** It is not the M10 interactive terminal: no reader,
-  evaluator or printer. The bitstream was loaded into SRAM; the SPI flash was not
-  written. The boot-image readback (row 0, symbol record 1, names 1 and 22) is on the
-  programmed device for this bitstream, not a claim about the flash.
+- **Design.** `src/lisp15/uart.py` (8N1 at 115200, synchronised receive armed on idle,
+  stop bit sampled high before a byte is accepted), `src/lisp15/wire.py` (frame constants
+  and pure builders/parsers, imported by both ends), `src/lisp15/board.py` (`M2Bench` =
+  M2 machine + stop-and-wait protocol FSM with byte interface; `M2ByteTop`; `M2Board` =
+  the two UARTs, a power-on counter holding the resettable sync registers in reset for
+  the first 15 edges, and the pins; `EchoBench`/`EchoTop` = the wire probe, one byte in
+  flight, simultaneous dequeue/enqueue kept, overrun flagged).
+- **Protocol.** Request 21 bytes (sync 0xA5, cmd, a 3, b 3, din 12, sum 1, high padding
+  bits ignored); reply 30 bytes (sync 0x5A, status, err, done, hp 2, sp 2, obj 3, q 18,
+  sum 1). `0xFE` IDENT answers without touching the machine; refused frames answer
+  status 1 or 2 with the machine's idle snapshot and change nothing.
+- **Gates.** 8 tests in `tests/test_m2_board.py` (literal byte vectors; echo bit by bit
+  with a low-stop-bit rejection; EchoBench dequeue/enqueue/overrun; bench protocol with
+  backpressure, no start/strobe on refused frames, padding ignored, partial frame;
+  M2Board reset edges + bit-banged READ_SYM 1; gate exact-length/IDENT preflight/refusals
+  and byte-bench pass; pin file + staging/invalidation of a failed rebuild; stop-and-wait
+  no-queue). `sh tools/gate_echo.sh --selftest`: GATE ECHO OK + GATE ECHO SELFTEST OK
+  (a wrong byte and a dead receiver both make the gate fail).
+- **Build.** `tools/synth_board.py --top board`: yosys 0.52, nextpnr-ecp5 0.7-1+b3,
+  ecppack 1.4-2+b5, seed 1, heap/router2; 1700 TRELLIS_COMB, 624 TRELLIS_FF, 14 DP16KD,
+  post-route estimate 57.80 MHz at the 25 MHz constraint (an estimate, not a measured
+  board clock); bitstream sha256 c290a7d1269f84bae6a5af2b2320f36771dfb8bdab73cac11f354e6117be2995;
+  staged build, manifest removed at start, written last by rename, tool versions/args/
+  pins/fmax/utilization/digests recorded.
+- **Board run.** `tools/m2_hw.py --port /dev/ttyUSB1 --bitstream build/m2_board.bit
+  --program`: checks the file against the manifest (local consistency, not attestation),
+  programs with openFPGALoader -b colorlight --cable-index 1 --freq 100000, requires
+  Done, then runs the serial gate. Two consecutive runs: 24/24 checks each (52.2 s
+  including programming; ~2.5 s serial phase). Sequence covers 14 of the 18 codes
+  (0,1,2,3,4,5,7,11,12,13,14,15,16,17), CAR=7 vs CDR=NIL on CONS(7,NIL), CDR(NIL) =
+  0x10003, non-zero 90-bit din via PUSH/READ_STACK, NOP, refusal preserving non-NIL q,
+  corrupt CONS frame (status 1) and unknown 0x21 aliasing CONS (status 2) both matching
+  the full idle snapshot, then a READ_HEAP observation. Also reads back heap row 0,
+  symbol record 1, names 1 and 22 from the block RAM.
+- **Claims updated.** `m2-spec.json` status is `implemented`, `status_note`, `M2-SPEC.md`
+  top and §7 and the panel banner ("board smoke test recorded") are reconciled; the run
+  is called a recorded board smoke test and the panel gate does not reproduce it.
+- **Not claimed.** Not the M10 interactive terminal; SRAM load only (flash untouched);
+  readback of those four values is not verification of the whole image nor attribution
+  of all 14 RAM primitives.
+
+## M2 hardware review round one (2026-12-16)
+
+The first review of PR #8 (openai/gpt-6.2-sol, effort high; `advice_m2-hardware-review1`)
+held the branch on five blockers; all were fixed on the branch:
+
+1. `gate_echo.sh` masked the testbench's exit status through grep; the testbench now
+   makes a wrong byte, a low stop bit and a missing reply fatal (`$fatal(1)` with a
+   watchdog), the script keeps the binary's status and requires the exact line
+   `GATE ECHO OK` plus five `ok:` lines, and `--selftest` shows the no-reply and
+   wrong-byte mutants fail. The mapped-netlist claim was removed (the gate runs the
+   emitted Verilog).
+2. `m2_hw` judges cardinality both ways (empty/missing/extra fail), and `run_gate` sends
+   IDENT alone first: a bad or unreadable IDENT sends no machine command, and a short or
+   unreadable reply ends the transcript. Tests use transport stubs for each path.
+3. The board sequence now distinguishes CAR (7) from CDR (NIL) on CONS(7, NIL), witnesses
+   CDR(NIL) = 0x10003, PUSH/READ_STACK with a non-zero 90-bit din, NOP, and a refusal on
+   a non-NIL q; the controls are a corrupt CONS frame (status 1) and unknown 0x21 whose
+   low five bits alias CONS (status 2) checked on every field against the idle snapshot
+   (done 0), followed by a valid observation; the byte bench asserts no `start` and no
+   region strobe for IDENT and both refused frames.
+4. `check_bitstream` requires the board top, the exact pin map and the single clk timed
+   at 25 MHz met, and is described as local consistency; board mode requires `--program`
+   and records openFPGALoader's run and the serial verdict as one bench run.
+   `synth_board` resolves inputs before building, stages outputs, removes any previous
+   manifest at the start, publishes the manifest last by rename, records tool versions,
+   seed, arguments, pin map, fmax, utilization and digests, and a test shows a failed
+   rebuild over an existing manifest leaves none.
+5. `UartRx` accepts a byte only on a high stop bit (tested with a low stop bit then a
+   valid byte); `EchoBench` keeps a byte arriving on the dequeue edge and flags overrun
+   (directed test); the protocol is documented as stop-and-wait with no queue, no
+   timeout recovery (bench protocol; reconfiguration needed on loss of framing) and
+   ignored padding bits (tested).

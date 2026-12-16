@@ -32,6 +32,16 @@ A reply with status != 0 carries the machine's current state unchanged: the refu
 frame did not execute anything. IDENT (0xFE) is answered without touching the machine
 and carries IDENT_MAGIC in obj and IDENT_WORD in q, so a host can tell a board that is
 running this build from an older one or from silence.
+
+The slots are the full bytes: `a` is 24 wire bits, `b` 24 and `din` 96, while the machine
+uses 18, 18 and 90. The high bits of each slot are ignored padding: the builder refuses a
+value that does not fit its field, the parser returns the full slot values, and the RTL
+truncates them to the machine's widths.
+
+The channel is a stop-and-wait bench protocol: the host sends one frame and reads the
+30-byte reply before sending the next; the board does not queue requests received while
+it is executing or replying, and a partial frame leaves it waiting for the rest of the
+21 bytes (the sync byte is only recognised where a request starts).
 """
 
 REQ_SYNC = 0xA5

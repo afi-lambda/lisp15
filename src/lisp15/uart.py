@@ -66,7 +66,11 @@ class UartRx(Elaboratable):
                     m.d.sync += count.eq(count - 1)
             with m.Default():
                 with m.If(count == 0):
-                    m.d.comb += self.strobe.eq(1)
+                    # the stop bit must be high to accept the byte: a low stop bit is
+                    # a framing error, and a line held low after an idle high must not
+                    # deliver a spurious zero byte
+                    with m.If(rx_sync):
+                        m.d.comb += self.strobe.eq(1)
                     m.d.sync += state.eq(0)
                 with m.Else():
                     m.d.sync += count.eq(count - 1)
