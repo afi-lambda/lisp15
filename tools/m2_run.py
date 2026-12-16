@@ -65,33 +65,23 @@ class Machine:
         self.image = image
         self.sim = Simulator(self.dut)
 
-    def run(self, steps, back_to_back=False):
-        """Drive the script. With `back_to_back`, the first idle edge after completion is
-        the next transaction's idle cycle: `start` is asserted there, which is the earliest
-        the machine can be asked again."""
+    def run(self, steps):
         out = []
-        prev_after = None
 
         async def bench(ctx):
-            nonlocal prev_after
             for step in steps:
+                # the edge before the command is issued: nothing may strobe here either
+                ctx.set(self.dut.start, 0)
                 ctx.set(self.dut.cmd, step["cmd"])
                 ctx.set(self.dut.a, step.get("a", 0))
                 ctx.set(self.dut.b, step.get("b", 0))
                 ctx.set(self.dut.din, step.get("din", 0))
-                if back_to_back and prev_after is not None:
-                    # the cycle after completion is this transaction's idle cycle: a design
-                    # that needs one more tick before it can accept a request fails here
-                    idle = prev_after
-                else:
-                    # the edge before the command is issued: nothing may strobe here either
-                    ctx.set(self.dut.start, 0)
-                    if "q" in step:
-                        ctx.set(self.dut.q, step["q"])
-                    if "obj" in step:
-                        ctx.set(self.dut.obj, step["obj"])
-                    await ctx.tick()
-                    idle = snapshot(ctx, self.dut)
+                if "q" in step:
+                    ctx.set(self.dut.q, step["q"])
+                if "obj" in step:
+                    ctx.set(self.dut.obj, step["obj"])
+                await ctx.tick()
+                idle = snapshot(ctx, self.dut)
                 # IDLE with the request already asserted, before the latch: a strobe
                 # gated by `start` would appear here and nowhere else, and the previous
                 # version sampled only with start low, which made it invisible
@@ -99,30 +89,85 @@ class Machine:
                 await ctx.delay(1e-9)
                 armed = snapshot(ctx, self.dut)
                 edges = []
-                exec_high = None
+                exec_high = exec_decoy = None
                 for edge in range(3):
                     await ctx.tick()
                     if edge == 0:
                         # the EXEC cycle with the request still high: a path that samples
-                        # `start` live is visible here and nowhere else
+                        # `start` live is visible here
                         exec_high = snapshot(ctx, self.dut)
-                        ctx.set(self.dut.start, 0)
-                        # and the host changes everything it drove. The command that was
-                        # accepted has to win; a design reading the port live gets the
-                        # decoy, which no expectation names
+                        # then the host changes everything it drove while the request is
+                        # STILL high: a bus selected by the request level, or by a live
+                        # input instead of the latched one, differs here and not after the
+                        # drop - comparing only across the drop could not tell the two apart
                         ctx.set(self.dut.cmd, DECOY["cmd"])
                         ctx.set(self.dut.a, DECOY["a"])
                         ctx.set(self.dut.b, DECOY["b"])
                         ctx.set(self.dut.din, DECOY["din"])
+                        await ctx.delay(1e-9)
+                        exec_decoy = snapshot(ctx, self.dut)
+                        ctx.set(self.dut.start, 0)
                     edges.append(snapshot(ctx, self.dut))
                 # the first edge after completion, with a new request already possible: a
                 # `done` that stays high until the next issue cannot pass this
                 ctx.set(self.dut.start, 0)
                 await ctx.tick()
                 after = snapshot(ctx, self.dut)
-                prev_after = after
                 out.append({"idle": idle, "armed": armed, "exec_high": exec_high,
-                            "edges": edges, "after": after})
+                            "exec_decoy": exec_decoy, "edges": edges, "after": after})
+
+        self.sim.add_testbench(bench)
+        self.sim.add_clock(1e-6)
+        self.sim.run()
+        return out
+
+    def run_earliest(self, steps):
+        """Issue every request in the cycle where the previous `done` is still high.
+
+        The completion edge leaves the machine in IDLE with done high, so a request already
+        asserted in that cycle latches on the next edge and clears done with it. `run()`
+        gives the machine an idle edge before the next request; this mode gives it none,
+        and is what tells a machine that accepts the earliest request from one that waits
+        for done to fall first. Each entry: done_before (done when the request was
+        asserted), latch (the edge that latches), exec (the strobe cycle), complete.
+        """
+        out = []
+
+        async def bench(ctx):
+            for i, step in enumerate(steps):
+                ctx.set(self.dut.cmd, step["cmd"])
+                ctx.set(self.dut.a, step.get("a", 0))
+                ctx.set(self.dut.b, step.get("b", 0))
+                ctx.set(self.dut.din, step.get("din", 0))
+                if i == 0:
+                    ctx.set(self.dut.start, 0)
+                    await ctx.tick()
+                    ctx.set(self.dut.start, 1)
+                    await ctx.delay(1e-9)
+                done_before = snapshot(ctx, self.dut)
+                await ctx.tick()                 # the edge that latches
+                latch = snapshot(ctx, self.dut)
+                ctx.set(self.dut.start, 0)
+                ctx.set(self.dut.cmd, DECOY["cmd"])
+                ctx.set(self.dut.a, DECOY["a"])
+                ctx.set(self.dut.b, DECOY["b"])
+                ctx.set(self.dut.din, DECOY["din"])
+                await ctx.tick()
+                exec_ = snapshot(ctx, self.dut)
+                await ctx.tick()
+                complete = snapshot(ctx, self.dut)
+                out.append({"done_before": done_before, "latch": latch, "exec": exec_,
+                            "complete": complete})
+                if i + 1 < len(steps):
+                    # the next request is asserted HERE, in the DONE cycle: this is the
+                    # earliest the host can ask
+                    nxt = steps[i + 1]
+                    ctx.set(self.dut.cmd, nxt["cmd"])
+                    ctx.set(self.dut.a, nxt.get("a", 0))
+                    ctx.set(self.dut.b, nxt.get("b", 0))
+                    ctx.set(self.dut.din, nxt.get("din", 0))
+                    ctx.set(self.dut.start, 1)
+                    await ctx.delay(1e-9)
 
         self.sim.add_testbench(bench)
         self.sim.add_clock(1e-6)
@@ -183,7 +228,8 @@ def check_window(tag, txn, before, moves=()):
     be split into `moves` and `capture`, but every caller passed the same fields in both, so
     the inner "moved at the end" branch was unreachable; one list says what is true.
     """
-    samples = [txn["idle"], txn["armed"], txn["exec_high"], *txn["edges"], txn["after"]]
+    samples = [txn["idle"], txn["armed"], txn["exec_high"], txn["exec_decoy"],
+               *txn["edges"], txn["after"]]
     assert txn["idle"]["start"] == 0, (tag, "the idle sample was taken with start high")
     assert txn["armed"]["start"] == 1, (tag, "the armed sample was taken with start low")
     # the cycle after the latch, with the request still high: the one sample a path that
@@ -191,16 +237,20 @@ def check_window(tag, txn, before, moves=()):
     assert txn["exec_high"] is not None and txn["exec_high"]["start"] == 1, \
         (tag, "the EXEC cycle with the request high was not sampled")
     assert txn["exec_high"]["done"] == 0, (tag, "done on the cycle after the latch")
-    assert strobes(txn["exec_high"]) == strobes(txn["edges"][0]), \
-        (tag, "the strobe changed the moment the host dropped the request",
-         strobes(txn["exec_high"]), strobes(txn["edges"][0]))
-    # and the bus is the same bus: the address and the write data on the request-high
-    # sample are the ones the command drives after the host has changed everything it drove
-    for name in REGIONS:
-        for key in ("r_addr", "w_addr", "w_data"):
-            assert txn["exec_high"][name][key] == txn["edges"][0][name][key], \
-                (tag, name, key, "changed when the host dropped the request",
-                 txn["exec_high"][name][key], txn["edges"][0][name][key])
+    # three samples of the same EXEC cycle: request high with the original inputs, request
+    # high with the decoys, then request low with the decoys. A strobe or an address that
+    # differs between them is selected by the request level or by a live input rather than
+    # by the latched command - only the pair across the drop would have missed a path that
+    # selects on `start`
+    for other in (txn["exec_high"], txn["exec_decoy"]):
+        assert strobes(other) == strobes(txn["edges"][0]), \
+            (tag, "the strobe depends on the request or on a live input",
+             strobes(other), strobes(txn["edges"][0]))
+        for name in REGIONS:
+            for key in ("r_addr", "w_addr", "w_data"):
+                assert other[name][key] == txn["edges"][0][name][key], \
+                    (tag, name, key, "the bus depends on the request or on a live input",
+                     other[name][key], txn["edges"][0][name][key])
     # the first edge after completion: done low again, nothing strobing. A completion that
     # holds done until the next request is issued cannot pass this
     assert txn["after"]["start"] == 0, (tag, "the sample after completion was taken armed")
@@ -212,8 +262,8 @@ def check_window(tag, txn, before, moves=()):
             # armed-EXEC sample, not on the first two edges, and it has to still be there
             # on the edge after completion. A result that appears at DONE and is cleared
             # on the next idle edge fails here
-            for sample in [txn["idle"], txn["armed"], txn["exec_high"], txn["edges"][0],
-                           txn["edges"][1]]:
+            for sample in [txn["idle"], txn["armed"], txn["exec_high"], txn["exec_decoy"],
+                           txn["edges"][0], txn["edges"][1]]:
                 assert sample[field] == before[field], (tag, field, "moved early")
             assert txn["after"][field] == txn["edges"][2][field], \
                 (tag, field, "did not hold on the edge after completion",
@@ -285,7 +335,8 @@ def check_predicate(txn, want_q, before, tag):
     used to get their own three assertions and the predicate rows their own set; both now
     go through the window every read and refusal goes through.
     """
-    for sample in [txn["idle"], txn["armed"], txn["exec_high"], *txn["edges"], txn["after"]]:
+    for sample in [txn["idle"], txn["armed"], txn["exec_high"], txn["exec_decoy"],
+                   *txn["edges"], txn["after"]]:
         assert strobes(sample) == set(), (tag, "a predicate strobed a region", strobes(sample))
     assert [e["done"] for e in txn["edges"]] == [0, 0, 1], \
         (tag, [e["done"] for e in txn["edges"]])

@@ -353,13 +353,19 @@ def _stat_block(text):
     if nxt:
         section = section[:len("=== top ===") + nxt.start()]
     m = re.search(r"Number of cells:\s*(\d+)", section)
+    assert m, "the final statistics block has no Number of cells line"
+    total = int(m.group(1))
     cells = {}
     for line in section.splitlines():
         hit = re.match(r"^\s+(\S+)\s+(\d+)\s*$", line)
-        if hit and not line.strip().startswith("Number"):
+        if hit and hit.group(1) != "Number":
             cells[hit.group(1)] = int(hit.group(2))
     assert cells, "the final statistics block has no cell table"
-    return {"cells": int(m.group(1)) if m else None, "kinds": cells}
+    # the printed total and the table are two statements about the same cells; a block
+    # that says 9 cells and lists 14 DP16KD among them is not a statistics block
+    assert total == sum(cells.values()), \
+        ("the printed cell total is not the sum of the cell table", total, sum(cells.values()))
+    return {"cells": total, "kinds": cells}
 
 
 def _m2_block_rams(root=None):

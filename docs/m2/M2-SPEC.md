@@ -109,12 +109,14 @@ panel instead of letting a reader discover it.
 
 Version 0.1 claimed CHECK, ATOM, NULL and EQ answer in one edge and CAR and CDR
 would be two edges deeper. That was false, and the review round said so three
-times. M2-09 records what simulation measures: eight named M1 probes, one per command
-shape, each reporting the edge on which `done` first rises and the edge on which `err`
-is first observed — three for every shape, CHECK included, and no command that finishes
-in one edge. The rest of the description — operand latched entering EXEC, strobes during
-EXEC, `err` latched leaving EXEC — is read from the shared FSM in `src/lisp15/m1.py`; the
-probe does not measure those.
+times. M2-09 records what simulation measures: eight named M1 probes (CHECK, ATOM, NULL,
+EQ, READ_HEAP, DEREF, a refused DEREF and NOP), each reporting the edge on which `done`
+first rises and the edge on which `err` is first observed. `done` first rises on edge 3
+for all eight; a nonzero `err` is observed on edge 2 and only on the refused DEREF probe —
+the other seven show `err` clear on every edge. No probe finishes in one edge. The rest of
+the description — operand latched entering EXEC, strobes during EXEC, `err` latched
+leaving EXEC — is read from the shared FSM in `src/lisp15/m1.py`; the probe does not
+measure those.
 
 What differs is the source of the DONE capture: a region's output for a read, the
 operand latch for the four predicates. One clock of memory latency is absorbed
@@ -173,7 +175,7 @@ caught that, and the validator now requires the ghost table to be complete.
    undefined outcome; accepts name a region and a field, refusals name an error.
 3. **Every derived claim equals M1.** Sixteen codes and a four-bit port, the two
    row layouts, bit 15 as the discriminator, liveness against both limits, the
-   three-edge timing measured on seven command shapes, the fourteen block RAMs in
+   three-edge timing measured on eight named probes, the fourteen block RAMs in
    the netlist, CONS's code, the error mappings, EQ's two behaviours, and the ghost
    milestones against the test plan.
 4. **Prose and data name the same claims.** A claim in the JSON that the prose never

@@ -90,6 +90,12 @@ def main():
         hit = re.match(r"^\s+(\S+)\s+(\d+)\s*$", line)
         if hit and hit.group(1) != "Number":
             cells[hit.group(1)] = int(hit.group(2))
+    total_line = re.search(r"Number of cells:\s*(\d+)", section)
+    if total_line:
+        # the producer's sum and the log's printed total have to be the same number, or the
+        # manifest records a count no block states
+        assert int(total_line.group(1)) == sum(cells.values()), \
+            ("cell total and table disagree", total_line.group(1), sum(cells.values()))
     for name in ("DP16KD", "PDPW16KD", "LUT4", "TRELLIS_FF", "CCU2C", "PFUMX", "L6MUX21"):
         if name in cells:
             print(f"{name:12s} {cells[name]}")

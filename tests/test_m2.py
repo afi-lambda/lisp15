@@ -150,6 +150,11 @@ MUTATIONS = {
     "holds_done_until_the_next_request": (
         "m.d.sync += self.done.eq(0)",
         "m.d.sync += self.done.eq(self.done)"),
+    # the idle guard waits for done to fall before it will look at start: the machine
+    # rejects the earliest legal request, which is the one asserted in the DONE cycle
+    "waits_for_done_to_fall": (
+        "with m.If(self.start):",
+        "with m.If(self.start & ~self.done):"),
 }
 
 
@@ -262,19 +267,39 @@ def test_the_runner_rejects_completion_held_until_the_next_request(tmp_path):
         R.check_result(bad, "heap", row, want, before)
 
 
-def test_a_command_issued_on_the_first_idle_edge_is_accepted():
-    """M2-04 - the earliest reissue: start asserted on the edge after completion
-    Claims: with the next request asserted in the first idle cycle after done, the command latches on the following edge, strobes once, captures its value and leaves done low on the armed sample
+def test_a_request_asserted_while_done_is_high_latches_on_the_next_edge():
+    """M2-04 - the earliest reissue: the request is already high in the cycle done is high
+    Claims: the second request, asserted in the DONE cycle with done still high, latches on the very next edge, clears done on that edge, strobes the heap at the new address in EXEC, and captures that row
     """
     img = boot.build_boot()
-    steps = [{"cmd": M1.CMD_READ_HEAP, "a": 0, "q": R.PRIME_Q, "obj": R.PRIME_OBJ},
-             {"cmd": M1.CMD_READ_HEAP, "a": 1}]
-    out = R.Machine(img, cls=M1.M2).run(steps, back_to_back=True)
-    assert out[1]["idle"]["start"] == 0
-    assert out[1]["idle"]["done"] == 0, "done was still high in the first idle cycle"
-    before0 = {"hp": img.hp, "sp": 0, "err": 0, "q": R.PRIME_Q, "obj": R.PRIME_OBJ}
-    R.check_result(out[0], "heap", 0, img.heap[0], before0)
-    R.check_result(out[1], "heap", 1, img.heap[1], R.state_of(out[0]["edges"]))
+    steps = [{"cmd": M1.CMD_READ_HEAP, "a": 0}, {"cmd": M1.CMD_READ_HEAP, "a": 1}]
+    out = R.Machine(img, cls=M1.M2).run_earliest(steps)
+    first, second = out
+    assert first["complete"]["done"] == 1 and first["complete"]["q"] == img.heap[0]
+    assert second["done_before"]["done"] == 1, \
+        "the request was not asserted while the previous done was high"
+    assert second["done_before"]["start"] == 1
+    assert second["latch"]["done"] == 0, "done was not cleared on the edge that latched"
+    assert R.strobes(second["latch"]) == {("heap", "r_en")}, R.strobes(second["latch"])
+    assert second["latch"]["heap"]["r_addr"] == 1
+    assert second["complete"]["done"] == 1 and second["complete"]["q"] == img.heap[1]
+
+
+def test_the_earliest_request_check_rejects_a_machine_that_waits_for_done_to_fall(tmp_path):
+    """M2-04 - the earliest-reissue check fails a machine whose idle guard waits for done to fall
+    Claims: with the idle guard changed to start & ~done, the request asserted in the DONE cycle is not latched on the next edge, so the latch sample carries no strobe and the earliest-reissue check fails
+    """
+    import pytest
+
+    img = boot.build_boot()
+    steps = [{"cmd": M1.CMD_READ_HEAP, "a": 0}, {"cmd": M1.CMD_READ_HEAP, "a": 1}]
+    mod = _mutant(tmp_path, "waits_for_done_to_fall")
+    out = R.Machine(img, cls=mod.M2).run_earliest(steps)
+    second = out[1]
+    assert second["done_before"]["done"] == 1, "the request was not asserted while done was high"
+    with pytest.raises(AssertionError, match="strobe"):
+        assert R.strobes(second["latch"]) == {("heap", "r_en")}, \
+            ("no strobe on the latch edge", R.strobes(second["latch"]))
 
 
 def test_the_addressed_read_checker_bites():

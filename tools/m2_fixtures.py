@@ -449,12 +449,13 @@ command really left in `q`, not the prime, and the harness compares it with that
 predecessor. Without
 that, "q is preserved" is vacuous: a refusal that zeroes `q` passes whenever the reset
 value is also zero, and a state comparison before and after cannot see a write of the
-old value. The same rule covers setup, and only the rows it covers: every row the
-model expects a CONS to create is read back through the harness and compared with this
-validator's value before the command is scored, so a CONS that writes the wrong address
-or payload cannot pass. A `made_row`/`made_record` recipe is a preloaded row or record
-in the image, not a write: the fixture's own command reads it, and that read is what
-the expectation checks. They are not independently read back first.
+old value. The same rule covers setup, and only partly: a row the model expects a
+fixture's setup CONS to create is read back through the harness before the scored command
+and compared with the validator's value; every CONS is checked on its write bus (address,
+payload) whether or not its row is read back; and the opcode sweep's setup CONS is checked
+on the write bus only, never read back. A `made_row`/`made_record` recipe is a preloaded
+row or record in the image, not a write: the fixture's own command reads it, and that read
+is what the expectation checks.
 
 ## The table
 

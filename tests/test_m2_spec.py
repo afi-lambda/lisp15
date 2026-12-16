@@ -176,8 +176,9 @@ def _m2_tree(root, *, log_dp=14, manifest_dp=14, header=True, manifest_cells=Non
     script = "read_verilog build/m2.v; synth_ecp5 -top top; stat"
     hdr = f"# cmd: yosys -p {script}\n# yosys: Yosys 9.9\n" if header else ""
     (root / "build" / "m2_synth.log").write_text(
-        hdr + f"=== top ===\n    Number of cells: 9\n      DP16KD   {log_dp}\n"
-        "=== design hierarchy ===\n    LUT4   4242\n")
+        hdr + f"=== top ===\n    Number of cells: {log_dp + 9}\n"
+        f"      DP16KD   {log_dp}\n      PFUMX   9\n"
+        "=== design hierarchy ===\n    DP16KD   99\n")
     (root / "build" / "m2.v").write_text("// m2\n")
     files = {rel: hashlib.sha256((root / rel).read_bytes()).hexdigest() for rel in sources}
     if with_m2v:
@@ -185,7 +186,7 @@ def _m2_tree(root, *, log_dp=14, manifest_dp=14, header=True, manifest_cells=Non
     files["build/m2_synth.log"] = hashlib.sha256(
         (root / "build" / "m2_synth.log").read_bytes()).hexdigest()
     record = {"tool": {"yosys": "Yosys 9.9", "script": script},
-              "stat": {"cells": 9 if manifest_cells is None else manifest_cells,
+              "stat": {"cells": (log_dp + 9) if manifest_cells is None else manifest_cells,
                        "DP16KD": manifest_dp, "PDPW16KD": 0},
               "files": files}
     (root / "build" / "m2_synth.inputs").write_text(json.dumps(record, indent=2))
@@ -231,10 +232,26 @@ def test_m2_block_rams_binds_the_log_to_its_build(tmp_path):
     with pytest.raises(AssertionError, match="cell total"):
         m2_spec._m2_block_rams(root=root)
 
-    # a later section with a cell-like number does not join the final statistics block
+    # a later section with a RAM count does not join the final statistics block: LUT4
+    # could not show the difference, because the validator never reads LUT4
     root = tmp_path / "later_section"
     _m2_tree(root)
     assert m2_spec._m2_block_rams(root=root) == 14
+
+    # a block whose printed total is less than the RAM cells it lists is not a statistics
+    # block at all: 9 cells and 14 DP16KD is impossible
+    root = tmp_path / "impossible"
+    log = _m2_tree(root)
+    log.write_text(log.read_text().replace("Number of cells: 23", "Number of cells: 9"))
+    record_path = root / "build" / "m2_synth.inputs"
+    import hashlib as _h
+    import json as _j
+    record = _j.loads(record_path.read_text())
+    record["files"]["build/m2_synth.log"] = _h.sha256(log.read_bytes()).hexdigest()
+    record["stat"]["cells"] = 9
+    record_path.write_text(_j.dumps(record))
+    with pytest.raises(AssertionError, match="not the sum"):
+        m2_spec._m2_block_rams(root=root)
 
 
 def test_m1_block_rams_counts_instances_not_substrings(tmp_path):
