@@ -328,7 +328,7 @@ def m3_intern_hp_changed(root):
 
 MUTATIONS = [
     ("the intern fixture states hp 210 and S 27", "m3-symbols.svg",
-     "test_m3_panel_states_the_fixture_table_claims", m3_intern_hp_changed),
+     "test_m3_panel_prints_its_claims", m3_intern_hp_changed),
     ("the strobe is shaded in the accepted lane", "m1-traces.svg",
      "test_trace_markers_sit_on_the_sampled_events", shade_into_the_refused_lane),
     ("the shade covers the period w_en reads high", "m1-traces.svg",

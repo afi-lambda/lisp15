@@ -5,7 +5,7 @@ it, which prevents drift, but derivation proves nothing about completeness: a
 figure generated from the code cannot tell you a behaviour is missing from the
 drawing, only that the drawing matches the code.
 
-The set is a sequence of eight, not an inventory of eight. The first seven
+The set is a sequence of nine, not an inventory of nine. The first seven
 teach M1, which is built and on a board; the eighth documents M2, which is implemented and
 simulated but has no bitstream. Each owns one coordinate
 system or one moment, and the reader walks them in order:
@@ -54,7 +54,7 @@ and the port list, which is now a row of the floor plan rather than a box.
 | O11 | boot image composition and size, and how a symbol reaches its name | boot image panel, `M1-EXIT.md`, floorplan occupancy | `test_boot_counts`, `test_boot_matches_golden`, `figures_model.boot_rows`, `test_figures.py::test_boot_image_claims` |
 | O13 | what M2 adds, class by class, and that it ran in simulation and in a recorded board smoke test | M2 dispatch, `docs/m2/M2-SPEC.md`, `docs/m2/M2-HARDWARE.md` | `tools/m2_spec.py --check`, `tools/m2_run.py` over the fixture table, `tests/test_m2_spec.py`, `tests/test_m2_board.py`, `tools/m2_hw.py` (recorded run retained in `docs/m2/`) |
 | O12 | which words are objects, and which of those may be dereferenced | wordplane (whole domain), legality (witnesses) | `test_obj_01_check_and_deref_are_different`, `figures_model.plane_claims`, `test_figures.py::test_plane_rule_is_the_rtl_rule` |
-| O14 | what M3 adds: intern and PNAME/property rows, insert versus replace, guards and status | M3 symbols, `docs/m3/M3-SPEC.md`, `docs/m3/M3-FIXTURES.md` | `tools/m3_spec.py --check`, `tools/m3_fixtures.py --check`, `tests/test_m3.py`, `tests/test_figures.py::test_m3_panel_states_the_fixture_table_claims`, `tools/gate_m3_sim.sh` |
+| O14 | what M3 adds: intern and PNAME/property rows, insert versus replace, guards and status | M3 symbols, `docs/m3/M3-SPEC.md`, `docs/m3/M3-FIXTURES.md` | `tools/m3_spec.py --check`, `tools/m3_fixtures.py --check`, `tests/test_m3.py`, `tests/test_figures.py::test_m3_panel_prints_its_claims`, `tools/gate_m3_sim.sh` |
 
 ## Deliberately not drawn
 

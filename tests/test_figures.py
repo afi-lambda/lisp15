@@ -874,7 +874,7 @@ def test_trace_markers_sit_on_the_sampled_events():
             f"start is drawn high while idle at y {base}"
 
 
-def test_m3_panel_states_the_fixture_table_claims():
+def test_m3_panel_prints_its_claims():
     """FIG-18 - the M3 panel prints the fixture table's values
     Claims: the M3 panel states implemented-in-simulation with the board deferred, the intern fixture's q 0x2001A / hp 210 / S 27 / record 0x201a01a / plist 0x100d0, rows 207..209, insert hp 209, replace one heap write on row 208, and guard errors 7, 4 before 7 and 6 before 1
     """

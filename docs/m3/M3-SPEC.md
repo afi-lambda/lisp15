@@ -80,7 +80,7 @@ M3-06 is the synthesis record measured by `tools/synth_m3.py` (LFE5U-25F):
 The heap maps to 8 DP16KD and the stack to 3; the writable names and symbol
 stores map to distributed RAM, so the earlier ~16 EBR estimate is not what the
 mapper produced. Post-route Fmax and programmed-memory behaviour are **not
-measured** at this exit.
+measured** at this exit; the synthesis record is in `docs/m3/M3-SYNTHESIS.md`.
 
 M3-07: the board is deferred. `wire.py`, M2Board and `m2_hw.py` are unchanged, no
 M3 bitstream was loaded and no board rerun is M3 evidence. M3-08: M3 requires

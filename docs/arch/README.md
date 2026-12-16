@@ -3,7 +3,7 @@
 `CONTRACT.md` states what these figures must show, which check backs each
 obligation, and what is deliberately left to the code.
 
-Eight figures, drawn as a sequence rather than as an inventory. Two of them each
+Nine figures, drawn as a sequence rather than as an inventory. Two of them each
 own one coordinate system; the other two are the table and the timing strip that
 go with them. Everything that used to be a picture of a table — the command
 table, the boot image contents, the port list — is generated text, produced by
@@ -19,6 +19,7 @@ table, the boot image contents, the port list — is generated text, produced by
 | `m1-legality.svg` | the same verdicts as sixteen rows you can quote | `tools/render_legality.py` |
 | `m1-traces.svg` | a successful and a refused command on the same clock ruler | `tools/render_traces.py` |
 | `m2-dispatch.svg` | M2: the operand space and what CAR and CDR do with each class, built in simulation; board smoke test recorded | `tools/render_m2.py` |
+| `m3-symbols.svg` | M3: intern and PNAME/property rows, insert versus replace, guards and priority, from the fixture table; simulation only, board deferred | `tools/render_m3.py` |
 
 Read them in that order. The floor plan gives the reader somewhere to put a
 fact; the word plane says which words may name something in it; the boot figure
@@ -76,7 +77,7 @@ word with bit 15 set, and the FSM's own state names in the trace.
 
 `tools/check_figure_contract.py` checks the part no generator can: every command
 has a row in the text table, every row names a real command, every error code has
-a name, every command has a fixture or a recorded reason, and all eight figures
+a name, every command has a fixture or a recorded reason, and all figures
 exist and parse.
 
 Regenerate with:
