@@ -924,3 +924,32 @@ The eighth rereview refused to merge `3d2f200` and set a three-item bar. What wa
 
 Run from an empty `build/`: the panel gate bootstrapped (8 panels reproduce HEAD, 29/29
 sweep claims fail when broken) and the full suite passed, 80 tests.
+
+
+## M2 rereview nine - earliest reissue and the stat parser (2026-12-16)
+
+The ninth rereview held `68fda6b` with two false positives and two wording errors:
+
+1. **Reissue test gave the machine an extra clock.** The FSM's completion edge asserts
+   `done` and enters IDLE, so the earliest legal request is the one already high in that
+   DONE cycle; the following edge latches it and clears done together. `back_to_back` in
+   `run()` asserted `start` only after an extra idle tick, and its `idle` sample was a
+   stale snapshot taken with the decoys still driven. `back_to_back` is removed;
+   `Machine.run_earliest` asserts the next request in the DONE cycle and returns
+   done_before / latch / exec / complete samples. The test checks done_before.done == 1,
+   done low on the latch edge with the heap read strobe at the new address, and the
+   captured row. A fourth RTL mutant, the IDLE guard `start & ~done`, fails it; the old
+   test passed that mutant.
+2. **Impossible statistics accepted.** One bounded parser (`_stat_block` and the producer's
+   copy) now requires the printed Number of cells and that it equals the sum of the cell
+   table; 9 cells with 14 DP16KD is refused. The fixture log is self-consistent (23 = 14
+   DP16KD + 9 PFUMX), the later-section regression carries a DP16KD row, and the old
+   impossible positive is a negative.
+3. **Bus comparison isolated.** `run()` samples EXEC three times: original inputs with
+   request high, decoys with request high, decoys with request low; the strobe set and
+   every r_addr/w_addr/w_data must match across all three, so a `Mux(start, a, a_r)` path
+   is caught.
+4. **Wording.** The timing paragraph now says done rises on edge 3 for all eight probes and
+   a nonzero err appears on edge 2 only for the refused DEREF probe, and says which parts
+   are read from the FSM; the fixtures doc says only setup-CONS rows are read back, every
+   CONS is checked on its write bus, and the sweep's setup CONS is never read back.
