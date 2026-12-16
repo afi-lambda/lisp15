@@ -279,6 +279,9 @@ def test_a_request_asserted_while_done_is_high_latches_on_the_next_edge():
     assert second["done_before"]["done"] == 1, \
         "the request was not asserted while the previous done was high"
     assert second["done_before"]["start"] == 1
+    assert R.strobes(second["done_before"]) == set(), \
+        ("a strobe in the DONE cycle with the request already high",
+         R.strobes(second["done_before"]))
     assert second["latch"]["done"] == 0, "done was not cleared on the edge that latched"
     assert R.strobes(second["latch"]) == {("heap", "r_en")}, R.strobes(second["latch"])
     assert second["latch"]["heap"]["r_addr"] == 1

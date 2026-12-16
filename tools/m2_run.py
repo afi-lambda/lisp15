@@ -129,9 +129,13 @@ class Machine:
         gives the machine an idle edge before the next request; this mode gives it none,
         and is what tells a machine that accepts the earliest request from one that waits
         for done to fall first. Each entry: done_before (done when the request was
-        asserted), latch (the edge that latches), exec (the strobe cycle), complete.
+        asserted), latch (the edge that latches: the EXEC cycle, strobes visible), busy
+        (the edge after it, DONE entered), complete (done high, value captured).
         """
         out = []
+        for step in steps:
+            assert "q" not in step and "obj" not in step, \
+                "run_earliest drives command inputs only; q and obj primes are not honoured"
 
         async def bench(ctx):
             for i, step in enumerate(steps):
@@ -153,10 +157,10 @@ class Machine:
                 ctx.set(self.dut.b, DECOY["b"])
                 ctx.set(self.dut.din, DECOY["din"])
                 await ctx.tick()
-                exec_ = snapshot(ctx, self.dut)
+                busy = snapshot(ctx, self.dut)
                 await ctx.tick()
                 complete = snapshot(ctx, self.dut)
-                out.append({"done_before": done_before, "latch": latch, "exec": exec_,
+                out.append({"done_before": done_before, "latch": latch, "busy": busy,
                             "complete": complete})
                 if i + 1 < len(steps):
                     # the next request is asserted HERE, in the DONE cycle: this is the

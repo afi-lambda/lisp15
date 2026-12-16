@@ -449,13 +449,14 @@ command really left in `q`, not the prime, and the harness compares it with that
 predecessor. Without
 that, "q is preserved" is vacuous: a refusal that zeroes `q` passes whenever the reset
 value is also zero, and a state comparison before and after cannot see a write of the
-old value. The same rule covers setup, and only partly: a row the model expects a
-fixture's setup CONS to create is read back through the harness before the scored command
-and compared with the validator's value; every CONS is checked on its write bus (address,
-payload) whether or not its row is read back; and the opcode sweep's setup CONS is checked
-on the write bus only, never read back. A `made_row`/`made_record` recipe is a preloaded
-row or record in the image, not a write: the fixture's own command reads it, and that read
-is what the expectation checks.
+old value. Setup is covered in three different ways, and each is narrower than the word
+"every": the rows the built-list recipes allocate are read back through the harness before
+the scored command and compared with the validator's value; F19's extra CONS is checked on
+its write bus (address and payload); the opcode sweep's setup CONS is checked on its write
+bus only and never read back; and F37, the table's one scored CONS, is checked on its write
+bus and its row is then read back. A `made_row`/`made_record` recipe is a preloaded row or
+record in the image, not a write: the fixture's own command reads it, and that read is what
+the expectation checks.
 
 ## The table
 
@@ -471,14 +472,14 @@ commands to row 4095 with the heap top at 4096 - the highest address the twelve-
 field can name, and the first frontier that is one past it. Building that case is also what
 found the image builder padding to `hp + 1` words, which a 4096-deep heap cannot hold.
 
-The harness that runs these rows is stricter than the one the review saw: the host drives a
-different command, operand and write data from the cycle after the latch, so a path reading
-the port instead of its latched copy produces a result no row names; the EXEC cycle with the
-request still high is sampled, and the strobe has to be the same on it as on the cycle after
-the request is dropped; and the first edge after completion is sampled for `done` low and no
-strobe. `tests/test_m2.py` mutates the RTL three ways - a heap address from the live port, a
-read strobe ANDed with `start`, and an IDLE that does not clear `done` - and requires each
-mutant to fail.
+The harness that runs these rows samples the EXEC cycle three times - the original host
+inputs with the request high, the decoys with the request high, the decoys with the request
+low - and requires the strobe set and every region's r_addr, w_addr and w_data to be the
+same on all three; the first edge after completion is sampled for `done` low and no strobe;
+and a second mode, `Machine.run_earliest`, issues the next request in the cycle where
+`done` is still high. `tests/test_m2.py` mutates the RTL four ways - a heap address from
+the live port, a read strobe ANDed with `start`, an IDLE that does not clear `done`, and an
+IDLE guard of `start & ~done` - and requires each mutant to fail the check aimed at it.
 
 {len(table["fixtures"])} fixtures. Each row is one command on one operand, because
 `docs/TDD.md` asks for one fixture per change; the sequence rows (F18, F19, F38) carry a

@@ -339,33 +339,18 @@ def check_derived(spec):
 
 
 def _stat_block(text):
-    """The cell table of the final `=== top ===` statistics block, bounded at its end.
+    """The statistics block, through the producer's own parser.
 
-    Yosys prints several `=== ... ===` sections; the previous reader scanned from the last
-    `=== top ===` to the end of the file and would take any later section's numbers as
-    part of it. This returns the block up to the next heading and the parsed counts.
+    One parser for both sides: synth_m2.parse_stat bounds the final `=== top ===` section
+    at the next heading, requires the printed `Number of cells` line, and requires that
+    number to equal the sum of the cell table.
     """
-    import re
-    marker = text.rfind("=== top ===")
-    assert marker >= 0, "no === top === section in the synthesis log"
-    section = text[marker:]
-    nxt = re.search(r"^=== .* ===\s*$", section[len("=== top ==="):], re.M)
-    if nxt:
-        section = section[:len("=== top ===") + nxt.start()]
-    m = re.search(r"Number of cells:\s*(\d+)", section)
-    assert m, "the final statistics block has no Number of cells line"
-    total = int(m.group(1))
-    cells = {}
-    for line in section.splitlines():
-        hit = re.match(r"^\s+(\S+)\s+(\d+)\s*$", line)
-        if hit and hit.group(1) != "Number":
-            cells[hit.group(1)] = int(hit.group(2))
-    assert cells, "the final statistics block has no cell table"
-    # the printed total and the table are two statements about the same cells; a block
-    # that says 9 cells and lists 14 DP16KD among them is not a statistics block
-    assert total == sum(cells.values()), \
-        ("the printed cell total is not the sum of the cell table", total, sum(cells.values()))
-    return {"cells": total, "kinds": cells}
+    import os as _os
+    import sys as _sys
+    if _os.path.dirname(__file__) not in _sys.path:
+        _sys.path.insert(0, _os.path.dirname(__file__))
+    import synth_m2
+    return synth_m2.parse_stat(text)
 
 
 def _m2_block_rams(root=None):

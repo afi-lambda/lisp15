@@ -50,6 +50,35 @@ class Top(Elaboratable):
         return m
 
 
+def parse_stat(text):
+    """The final `=== top ===` statistics block: the printed total and the cell table.
+
+    One parser, used by the producer and by the validator that reads its manifest. The
+    block is bounded at the next heading, the `Number of cells` line is required, and its
+    number has to equal the sum of the table: a block that says 9 cells and lists 14
+    DP16KD is not a statistics block.
+    """
+    import re
+    marker = text.rfind("=== top ===")
+    assert marker >= 0, "no === top === section in the synthesis log"
+    section = text[marker:]
+    nxt = re.search(r"^=== .* ===\s*$", section[len("=== top ==="):], re.M)
+    if nxt:
+        section = section[:len("=== top ===") + nxt.start()]
+    m = re.search(r"Number of cells:\s*(\d+)", section)
+    assert m, "the final statistics block has no Number of cells line"
+    total = int(m.group(1))
+    kinds = {}
+    for line in section.splitlines():
+        hit = re.match(r"^\s+(\S+)\s+(\d+)\s*$", line)
+        if hit and hit.group(1) != "Number":
+            kinds[hit.group(1)] = int(hit.group(2))
+    assert kinds, "the final statistics block has no cell table"
+    assert total == sum(kinds.values()), \
+        ("the printed cell total is not the sum of the cell table", total, sum(kinds.values()))
+    return {"cells": total, "kinds": kinds}
+
+
 SCRIPT = "read_verilog build/m2.v; synth_ecp5 -top top; stat"
 
 
@@ -77,35 +106,21 @@ def main():
     # the log records the tool and the settings that produced it, not just the output: a
     # version and a command are not recoverable from a table of cell counts
     out = f"# cmd: yosys -p {SCRIPT}\n# yosys: {version}\n" + r.stdout + r.stderr
-    import re
-    # the final `=== top ===` block only, bounded at the next heading: an earlier version
-    # kept parsing to the end of the log and would have taken any later section's numbers
-    marker = out.rfind("=== top ===")
-    section = out[marker:] if marker >= 0 else ""
-    nxt = re.search(r"^=== .* ===\s*$", section[len("=== top ==="):], re.M)
-    if nxt:
-        section = section[:len("=== top ===") + nxt.start()]
-    cells = {}
-    for line in section.splitlines():
-        hit = re.match(r"^\s+(\S+)\s+(\d+)\s*$", line)
-        if hit and hit.group(1) != "Number":
-            cells[hit.group(1)] = int(hit.group(2))
-    total_line = re.search(r"Number of cells:\s*(\d+)", section)
-    if total_line:
-        # the producer's sum and the log's printed total have to be the same number, or the
-        # manifest records a count no block states
-        assert int(total_line.group(1)) == sum(cells.values()), \
-            ("cell total and table disagree", total_line.group(1), sum(cells.values()))
-    for name in ("DP16KD", "PDPW16KD", "LUT4", "TRELLIS_FF", "CCU2C", "PFUMX", "L6MUX21"):
-        if name in cells:
-            print(f"{name:12s} {cells[name]}")
-    print("total cells", sum(cells.values()))
     if r.returncode != 0:
         print("yosys failed", r.returncode, "- no log, no manifest, no statistics")
         sys.exit(1)
-    if not cells:
-        print("yosys reported success and the log has no statistics")
+    # one parser for producer and consumer: the same function the validator calls, so the
+    # manifest cannot record a total or a table the reader would refuse
+    try:
+        stat = parse_stat(out)
+    except AssertionError as e:
+        print("the synthesis log has no usable statistics:", e, "- no log, no manifest")
         sys.exit(1)
+    cells = stat["kinds"]
+    for name in ("DP16KD", "PDPW16KD", "LUT4", "TRELLIS_FF", "CCU2C", "PFUMX", "L6MUX21"):
+        if name in cells:
+            print(f"{name:12s} {cells[name]}")
+    print("total cells", stat["cells"])
     open(log + ".partial", "w").write(out)
     os.replace(log + ".partial", log)
     # content-addressed provenance: a timestamp is invalidated by every checkout, a digest
@@ -117,7 +132,7 @@ def main():
     digests["build/m2.v"] = hashlib.sha256(open("build/m2.v", "rb").read()).hexdigest()
     digests[log] = hashlib.sha256(open(log, "rb").read()).hexdigest()
     record = {"tool": {"yosys": version, "script": SCRIPT},
-              "stat": {"cells": sum(cells.values()),
+              "stat": {"cells": stat["cells"],
                        "DP16KD": cells.get("DP16KD", 0),
                        "PDPW16KD": cells.get("PDPW16KD", 0)},
               "files": digests}

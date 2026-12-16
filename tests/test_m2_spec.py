@@ -312,3 +312,41 @@ def test_a_failed_synth_m2_publishes_nothing(tmp_path):
     assert r.returncode != 0, r.stdout[-400:]
     assert not (build / "m2_synth.inputs").exists(), "a manifest outlived a failed build"
     assert not (build / "m2_synth.log").exists(), "a log outlived a failed build"
+
+
+def test_one_parser_for_the_statistics_and_the_producer_requires_the_total(tmp_path):
+    """M2-11 - producer and consumer read the statistics with one parser, and the producer requires the total
+    Claims: parse_stat bounds the block at the next heading, requires Number of cells, refuses a total that is not the sum of the table; a yosys run that exits 0 with a cell table and no total makes synth_m2 exit nonzero and publish neither log nor manifest
+    """
+    import subprocess
+
+    import synth_m2
+
+    good = ("# hdr\n=== top ===\n    Number of cells: 23\n      DP16KD   14\n"
+            "      PFUMX   9\n=== later ===\n      DP16KD   99\n")
+    stat = synth_m2.parse_stat(good)
+    assert stat == {"cells": 23, "kinds": {"DP16KD": 14, "PFUMX": 9}}
+    no_total = good.replace("Number of cells: 23", "")
+    with pytest.raises(AssertionError, match="no Number of cells"):
+        synth_m2.parse_stat(no_total)
+    impossible = good.replace("Number of cells: 23", "Number of cells: 9")
+    with pytest.raises(AssertionError, match="not the sum"):
+        synth_m2.parse_stat(impossible)
+
+    root = os.path.join(os.path.dirname(__file__), "..")
+    stub = tmp_path / "bin"
+    stub.mkdir()
+    yosys = stub / "yosys"
+    # exits 0 and prints a cell table with no Number of cells line
+    yosys.write_text("#!/bin/sh\ncase \"$1\" in -V) echo 'Yosys 9.9 (stub)'; exit 0;; esac\n"
+                     "printf '=== top ===\\n      DP16KD   14\\n'; exit 0\n")
+    yosys.chmod(0o755)
+    build = tmp_path / "build"
+    build.mkdir()
+    env = dict(os.environ, PATH=f"{stub}:{os.environ['PATH']}",
+               PYTHONPATH=os.path.join(os.path.abspath(root), "src"))
+    r = subprocess.run([sys.executable, os.path.join(root, "tools", "synth_m2.py")],
+                       cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert r.returncode != 0, r.stdout[-400:]
+    assert not (build / "m2_synth.inputs").exists(), "a manifest was published without a total"
+    assert not (build / "m2_synth.log").exists(), "a log was published without a total"

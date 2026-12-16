@@ -113,7 +113,8 @@ times. M2-09 records what simulation measures: eight named M1 probes (CHECK, ATO
 EQ, READ_HEAP, DEREF, a refused DEREF and NOP), each reporting the edge on which `done`
 first rises and the edge on which `err` is first observed. `done` first rises on edge 3
 for all eight; a nonzero `err` is observed on edge 2 and only on the refused DEREF probe —
-the other seven show `err` clear on every edge. No probe finishes in one edge. The rest of
+the other seven show `err` clear on each of the four sampled edges. No probe finishes in one
+edge. The rest of
 the description — operand latched entering EXEC, strobes during EXEC, `err` latched
 leaving EXEC — is read from the shared FSM in `src/lisp15/m1.py`; the probe does not
 measure those.
@@ -128,8 +129,12 @@ asymmetry, and the validator fails if the measured edges stop matching the claim
 M2-12 commits to the whole transaction, not just the error code, and applies it to
 CDR as well as CAR: no read strobe, no write strobe, `hp` and `sp` unchanged, `q` and
 `obj` preserved from the previous transaction, `err = invalid` leaving EXEC, `done`
-rising leaving DONE. The last three are inherited from M1's refused DEREF, which the
-validator measures; the strobes are the new part.
+rising leaving DONE. What the validator measures is narrow: `_measure_timing` probes the
+refused DEREF and records the edge on which `done` first rises and the edge on which `err`
+first becomes nonzero — not the error value, not `q`/`obj`/`hp`/`sp` and not strobes. The
+rest is the shared FSM's behaviour as read from `src/lisp15/m1.py`, and the M2 transaction
+checkers assert it on every fixture: `err` is 4 on the refusal edges, the pointers and
+`obj` are held and no region strobe appears.
 
 M2-13 states the consequence a reader would otherwise assume away: the returned
 field is not validated. CAR of a live row whose car is a malformed word returns
@@ -175,9 +180,10 @@ caught that, and the validator now requires the ghost table to be complete.
    undefined outcome; accepts name a region and a field, refusals name an error.
 3. **Every derived claim equals M1.** Sixteen codes and a four-bit port, the two
    row layouts, bit 15 as the discriminator, liveness against both limits, the
-   three-edge timing measured on eight named probes, the fourteen block RAMs in
-   the netlist, CONS's code, the error mappings, EQ's two behaviours, and the ghost
-   milestones against the test plan.
+   three-edge timing measured on eight named probes, the block RAM instances in the
+   netlist (the validator sums DP16KD and PDPW16KD; the cited runs report 14 DP16KD and
+   0 PDPW16KD), CONS's code, the error mappings, EQ's two behaviours, and for the ghosts
+   the allowed milestone set plus three named ones (prog, setq, quote).
 4. **Prose and data name the same claims.** A claim in the JSON that the prose never
    mentions fails, and a claim id in the prose that the JSON does not carry fails.
    Version 0.1 drifted in both directions.
@@ -185,8 +191,9 @@ caught that, and the validator now requires the ghost table to be complete.
 `tests/test_m2_spec.py` runs the same checks under pytest, so a change to the
 encoding breaks the suite rather than the drawing. When M2 RTL exists, each
 `commitment` becomes a `derived` claim with a real check, and `status` moves from
-`proposed` to `verified` — at which point the panel may stop saying "specified, not
-built" and start saying what it measured.
+`proposed` to `implemented-in-simulation` (the accepted statuses are `proposed`,
+`implemented-in-simulation` and `implemented`) — at which point the panel may stop saying
+"specified, not built" and start saying what it measured.
 
 **Status now.** `status` is `implemented-in-simulation`. The two commands exist as
 `lisp15.m1.M2`, and `tools/m2_run.py` runs all 51 fixtures on the machine — the tests call
