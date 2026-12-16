@@ -166,7 +166,9 @@ M2-19 names the ghosts so the panel can mute them rather than imply them: PROG a
 SETQ at M6, interning and property insertion at M3, EVAL, EVLIS, EVCON and QUOTE at
 M4, APPLY, the a-list and the function classes at M5, reader and printer at M7,
 arithmetic at M8, garbage collection at M9. Version 0.1 dropped M6; the review
-caught that, and the validator now requires the ghost table to be complete.
+caught that. The validator checks that every ghost names a milestone in the allowed set
+(M3-M9, never M2) and that three named ones - prog, setq, quote - carry the milestones
+the plan gives them; it does not check the table for completeness against the test plan.
 
 ## 7. How this file stays honest
 
@@ -190,7 +192,8 @@ caught that, and the validator now requires the ghost table to be complete.
 
 `tests/test_m2_spec.py` runs the same checks under pytest, so a change to the
 encoding breaks the suite rather than the drawing. When M2 RTL exists, each
-`commitment` becomes a `derived` claim with a real check, and `status` moves from
+`commitment` becomes a claim of the kind its check supports - `derived` against M1,
+`simulated` against the machine, `synthesis` from a build - and `status` moves from
 `proposed` to `implemented-in-simulation` (the accepted statuses are `proposed`,
 `implemented-in-simulation` and `implemented`) — at which point the panel may stop saying
 "specified, not built" and start saying what it measured.

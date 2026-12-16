@@ -350,3 +350,41 @@ def test_one_parser_for_the_statistics_and_the_producer_requires_the_total(tmp_p
     assert r.returncode != 0, r.stdout[-400:]
     assert not (build / "m2_synth.inputs").exists(), "a manifest was published without a total"
     assert not (build / "m2_synth.log").exists(), "a log was published without a total"
+
+
+def test_a_silent_yosys_version_publishes_nothing(tmp_path, monkeypatch):
+    """M2-11 - the producer checks that yosys reports a version before it publishes
+    Claims: when yosys -V exits 0 with empty output while the synthesis prints valid statistics, synth_m2 exits nonzero with a version diagnostic and writes neither log nor manifest
+    """
+    import types
+
+    import synth_m2
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "build").mkdir()
+    monkeypatch.setattr(synth_m2.verilog, "convert", lambda *a, **k: "module top(); endmodule\n")
+
+    def fake_run(args, **kwargs):
+        if list(args) == ["yosys", "-V"]:
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        return types.SimpleNamespace(
+            returncode=0, stdout="=== top ===\n    Number of cells: 1\n      LUT4   1\n",
+            stderr="")
+
+    monkeypatch.setattr(synth_m2.subprocess, "run", fake_run)
+    import contextlib
+    import io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        try:
+            synth_m2.main()
+        except SystemExit as e:
+            code = e.code
+        else:
+            code = 0
+    assert code != 0, buf.getvalue()
+    assert "version" in buf.getvalue().lower(), buf.getvalue()
+    assert not (tmp_path / "build" / "m2_synth.inputs").exists(), \
+        "a manifest was published without a version"
+    assert not (tmp_path / "build" / "m2_synth.log").exists(), \
+        "a log was published without a version"

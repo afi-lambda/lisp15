@@ -101,7 +101,15 @@ def main():
             os.remove(stale)
     open("build/m2.v", "w").write(verilog.convert(top, name="top", ports=ports))
     print("wrote build/m2.v")
-    version = subprocess.run(["yosys", "-V"], capture_output=True, text=True).stdout.strip()
+    # the manifest's tool field is checked by the validator for a nonempty value, so the
+    # producer has to know it has one: a failed or silent `-V` published a version-less
+    # manifest the reader then refused
+    v = subprocess.run(["yosys", "-V"], capture_output=True, text=True)
+    version = v.stdout.strip()
+    if v.returncode != 0 or not version or "\n" in version:
+        print("yosys -V gave no single-line version (exit", v.returncode, repr(version),
+              ") - no log, no manifest")
+        sys.exit(1)
     r = subprocess.run(["yosys", "-p", SCRIPT], capture_output=True, text=True)
     # the log records the tool and the settings that produced it, not just the output: a
     # version and a command are not recoverable from a table of cell counts

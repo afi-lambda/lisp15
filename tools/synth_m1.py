@@ -65,7 +65,12 @@ def main():
     # that point would otherwise leave a complete-looking file at the published path.
     script = ("read_verilog build/m1.v; synth_ecp5 -top top; "
               f"write_verilog {partial}; stat")
-    version = subprocess.run(["yosys", "-V"], capture_output=True, text=True).stdout.strip()
+    v = subprocess.run(["yosys", "-V"], capture_output=True, text=True)
+    version = v.stdout.strip()
+    if v.returncode != 0 or not version or "\n" in version:
+        print("yosys -V gave no single-line version (exit", v.returncode, repr(version),
+              ") - no netlist, no manifest")
+        sys.exit(1)
     r = subprocess.run(["yosys", "-p", script], capture_output=True, text=True)
     # the log names the tool and the command that produced it; the manifest cannot carry
     # them - its keys are the file set verify_provenance requires exactly - so they are
