@@ -953,3 +953,28 @@ The ninth rereview held `68fda6b` with two false positives and two wording error
    a nonzero err appears on edge 2 only for the refused DEREF probe, and says which parts
    are read from the FSM; the fixtures doc says only setup-CONS rows are read back, every
    CONS is checked on its write bus, and the sweep's setup CONS is never read back.
+
+
+## M2 rereview ten - one parser, earliest-sample strobes, wording (2026-12-16)
+
+The tenth rereview held `564e6d2` with three items; the RTL was again not in question.
+
+1. **One statistics parser.** `synth_m2.parse_stat` bounds the final `=== top ===` section,
+   requires the printed `Number of cells` and that it equals the sum of the cell table.
+   `synth_m2.main` checks yosys's exit status first, publishes only through `parse_stat`
+   (no optional total: exit 0 with a table and no total exits nonzero and writes neither
+   log nor manifest), and `m2_spec._stat_block` delegates to the same function. Test: the
+   parser's refusals and a stub yosys that prints a table and no total publishes nothing.
+2. **Earliest sample.** The reissue test asserts no strobe in the fresh `done_before`
+   sample; the sample taken after leaving EXEC is renamed `busy`; `run_earliest` rejects
+   q/obj primes explicitly.
+3. **Wording.** "the four sampled edges"; the M2-12 paragraph attributes the error value,
+   pointer preservation and strobes to the transaction checkers and says `_measure_timing`
+   records only the done edge and first nonzero err; the fixtures doc separates built-list
+   readbacks, F19's extra CONS, the sweep's setup CONS and F37's scored CONS, and describes
+   the three EXEC samples and four mutants; the block-RAM check is described as a total
+   over DP16KD and PDPW16KD with the mix reported from the runs; the ghost check is
+   narrowed; the closing paragraph names the three accepted statuses instead of `verified`.
+
+Clean-build gates on `132a6d8`: 8 panels, 29/29 sweep, 82 tests, GATE SIM OK, freeze
+identical to 25b2c6f.
