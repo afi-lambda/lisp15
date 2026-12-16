@@ -243,7 +243,8 @@ def main(argv):
         table = json.load(f)
     m2_fixtures.check(spec, table)
     ran = m2_run.run_all(spec, table)
-    assert len(ran) == 47, len(ran)
+    # every row in the table, not a count typed here: the panel says how many fixtures ran
+    assert len(ran) == len(table["fixtures"]), (len(ran), len(table["fixtures"]))
 
     counts = stats["counts"]
     total = sum(counts.values())

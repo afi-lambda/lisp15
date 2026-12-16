@@ -2,7 +2,7 @@
 
 Version 0.3, 2026-12-15. Machine-readable twin: `m2-spec.json`. Validator:
 `tools/m2_spec.py --check`. Status: **implemented in simulation** — the two commands
-exist as `lisp15.m1.M2`, 47 fixtures run against them in `tests/test_m2.py`, and
+exist as `lisp15.m1.M2`, 51 fixtures run against them in `tests/test_m2.py`, and
 nothing has been on a board.
 
 M1 delivered objects, the boot image and sixteen commands. M2 delivers the two
@@ -177,7 +177,7 @@ encoding breaks the suite rather than the drawing. When M2 RTL exists, each
 built" and start saying what it measured.
 
 **Status now.** `status` is `implemented-in-simulation`. The two commands exist as
-`lisp15.m1.M2`, and `tools/m2_run.py` runs all 47 fixtures on the machine — the tests call
+`lisp15.m1.M2`, and `tools/m2_run.py` runs all 51 fixtures on the machine — the tests call
 that runner, and the panel calls it before it is allowed to say "simulated". M2
 synthesises to 567 LUT4 / 269 FF / 14 DP16KD, so the two commands cost 21 LUTs, one
 register for the widened port, and no new block RAM; the delta is asserted against the

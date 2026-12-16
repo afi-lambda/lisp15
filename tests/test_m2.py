@@ -16,6 +16,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
 
+import m2_fixtures as F                    # noqa: E402
 import m2_run as R                        # noqa: E402
 from lisp15 import boot, objects as O     # noqa: E402
 from lisp15 import m1 as M1               # noqa: E402
@@ -52,10 +53,11 @@ def test_f01_car_of_a_built_list():
 
 def test_m2_fixture_table():
     """M2-F02 - every row of the table, run on the machine by the shared runner
-    Claims: all 47 fixtures execute through tools/m2_run.py - results capture the field the action names, refusals touch none of the fourteen strobes on any edge, the error is cleared on the latch edge and re-latched one edge later, and the opcode sweep runs after a CONS so the pointers are not at their reset values
+    Claims: every fixture in the table executes through tools/m2_run.py - results capture the field the action names, refusals touch none of the fourteen strobes on any edge, the error is cleared on the latch edge and re-latched one edge later, and the opcode sweep runs after a CONS so the pointers are not at their reset values
     """
     ran = R.run_all()
-    assert len(ran) == 47 and len(set(ran)) == 47, (len(ran), len(set(ran)))
+    expected = len(F.load()["fixtures"])
+    assert len(ran) == expected and len(set(ran)) == expected, (len(ran), len(set(ran)))
 
 
 def test_the_checkers_bite():
@@ -119,3 +121,135 @@ def test_m2_with_the_top_command_bit_clear_is_m1():
     left = R.Machine(img, cls=M1.M1).run(readback)
     right = R.Machine(img, cls=M1.M2).run(readback)
     assert left == right, "the heap reads back differently on the two machines"
+
+
+# -- the runner against machines that are wrong in the three ways the review named ---------
+
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+
+# One line of RTL each, changed in a copy of the package. These are not committed to the
+# RTL: the point is that the runner rejects a machine that reads the port live, strobes only
+# while the request is high, or holds done until the next request - the three shapes the old
+# harness could not tell from a correct one.
+MUTATIONS = {
+    # the heap address comes from the port instead of the latched operand: the row that is
+    # read is the decoy's, which no expectation names
+    "reads_the_operand_port_live": (
+        "heap.r_addr.eq(a_r[:12]),",
+        "heap.r_addr.eq(self.a[:12]),"),
+    "strobes_only_while_the_request_is_high": (
+        "heap.r_en.eq(heap_read),",
+        "heap.r_en.eq(heap_read & self.start),"),
+    "holds_done_until_the_next_request": (
+        "m.d.sync += self.done.eq(0)",
+        "m.d.sync += self.done.eq(self.done)"),
+}
+
+
+def _mutant(tmp_path, name):
+    """A copy of the package with one line changed, imported under its own name."""
+    import importlib
+    import re
+    import shutil
+
+    src = os.path.join(ROOT, "src", "lisp15")
+    dst = tmp_path / name / name
+    shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__"))
+    for path in dst.glob("*.py"):
+        # the copy is its own top-level package, so its relative imports have to name the
+        # real one: only m1.py is changed, and every other module is shared
+        path.write_text(re.sub(r"from \.(\w*)",
+                               lambda m: "from lisp15" + ("." + m.group(1) if m.group(1) else ""),
+                               path.read_text()))
+    old, new = MUTATIONS[name]
+    target = dst / "m1.py"
+    text = target.read_text()
+    assert old in text, (name, "the mutation anchor is gone from m1.py", old)
+    target.write_text(text.replace(old, new, 1))
+    sys.path.insert(0, str(tmp_path / name))
+    try:
+        return importlib.import_module(f"{name}.m1")
+    finally:
+        sys.path.remove(str(tmp_path / name))
+
+
+def _car_case():
+    """A CAR of a row the model built, with the operand and the word it must return."""
+    built = F.Built()
+    word = built.operand({"kind": "made_row", "car": "0x20015", "cdr": "0x20000"})
+    img = built.image()
+    row = O.index_of(word)
+    before = {"hp": img.hp, "sp": 0, "err": 0, "q": R.PRIME_Q, "obj": R.PRIME_OBJ}
+    step = {"cmd": M1.CMD_CAR, "a": word, "q": R.PRIME_Q, "obj": R.PRIME_OBJ}
+    return step, row, 0x20015, before, img
+
+
+def _read_case():
+    img = boot.build_boot()
+    before = {"hp": img.hp, "sp": 0, "err": 0, "q": R.PRIME_Q, "obj": R.PRIME_OBJ}
+    step = {"cmd": M1.CMD_READ_HEAP, "a": 0, "q": R.PRIME_Q, "obj": R.PRIME_OBJ}
+    return step, 0, img.heap[0], before
+
+
+def test_the_runner_rejects_a_machine_that_reads_the_port_live(tmp_path):
+    """M2-04 - a path that uses the live operand instead of the latched one is caught
+
+    Claims: the host drives a different operand from the cycle after the latch, so a CAR
+    that reads `a` rather than `a_r` reads the decoy's row and the expectation - which
+    names the operand that was accepted - fails
+
+    Proved by mutating the package: `a_live` is built from `a` instead of `a_r`. The
+    correct machine passes the same transaction; the mutated one does not.
+    """
+    import pytest
+
+    step, row, want, before, img = _car_case()
+    good = R.Machine(img, cls=M1.M2).run([step])[0]
+    R.check_result(good, "heap", row, want, before)
+
+    mod = _mutant(tmp_path, "reads_the_operand_port_live")
+    bad = R.Machine(img, cls=mod.M2).run([step])[0]
+    with pytest.raises(AssertionError):
+        R.check_result(bad, "heap", row, want, before)
+
+
+def test_the_runner_rejects_a_strobe_that_needs_the_request_held(tmp_path):
+    """M2-04 - a read strobe gated by `start` is caught on the cycle the host drops it
+
+    Claims: the strobe is the same on the EXEC cycle with the request still high and on the
+    cycle after the host drops it; a design that only strobes while `start` is high loses it
+    and the window fails
+
+    Proved by mutating the package: `heap.r_en` is ANDed with `start`.
+    """
+    import pytest
+
+    step, row, want, before = _read_case()
+    good = R.Machine(boot.build_boot(), cls=M1.M2).run([step])[0]
+    R.check_result(good, "heap", row, want, before)
+
+    mod = _mutant(tmp_path, "strobes_only_while_the_request_is_high")
+    bad = R.Machine(boot.build_boot(), cls=mod.M2).run([step])[0]
+    with pytest.raises(AssertionError):
+        R.check_result(bad, "heap", row, want, before)
+
+
+def test_the_runner_rejects_completion_held_until_the_next_request(tmp_path):
+    """M2-04 - a `done` that stays high after the transaction is caught on the next edge
+
+    Claims: the first edge after completion has done low and nothing strobing; a completion
+    cleared only when the next request is latched cannot pass
+
+    Proved by mutating the package: IDLE no longer clears `done`.
+    """
+    import pytest
+
+    step, row, want, before = _read_case()
+    good = R.Machine(boot.build_boot(), cls=M1.M2).run([step])[0]
+    assert good["after"]["done"] == 0, "the correct machine holds done after completion"
+    R.check_result(good, "heap", row, want, before)
+
+    mod = _mutant(tmp_path, "holds_done_until_the_next_request")
+    bad = R.Machine(boot.build_boot(), cls=mod.M2).run([step])[0]
+    with pytest.raises(AssertionError):
+        R.check_result(bad, "heap", row, want, before)

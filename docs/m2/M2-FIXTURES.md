@@ -107,8 +107,28 @@ them back.
 | M2-F45 | M2-06 | `CAR` | `(CAR 0x18003)`, tag 01, reserved bit 15 set, row 3 - a live row | invalid | no read, no write | 4 |
 | M2-F46 | M2-06 | `CDR` | `(CDR` of the row at `hp+1`)` | dead_cons | no read, no write | 4 |
 | M2-F47 | M2-04 | `CAR` | `(CAR` of row 300, above the eight-bit boundary`)` | live_cons | heap → car 17:0 = 0x20015 | ok |
+| M2-F48 | M2-06 | `CDR` | `(CDR 0x18003)`, tag 01, reserved bit 15 set, row 3 - a live row; the twin of M2-F45, which only exercises CAR | invalid | no read, no write | 4 |
+| M2-F49 | M2-04 | `CDR` | `(CDR` of row 300, above the eight-bit boundary`)`; the twin of M2-F47, which only exercises CAR | live_cons | heap → cdr 35:18 = 0x20037 | ok |
+| M2-F50 | M2-04 | `CAR` | `(CAR` of row 4095 with `hp` at 4096 - the top of the twelve-bit heap address`)` | live_cons | heap → car 17:0 = 0x1A5A5 | ok |
+| M2-F51 | M2-04 | `CDR` | `(CDR` of row 4095 with `hp` at 4096`)` | live_cons | heap → cdr 35:18 = 0x16565 | ok |
 
-47 fixtures. Each row is one command on one operand, because
+The last four rows close a coverage hole the eighth review named: F45 exercises the
+reserved-bit refusal on CAR only, so its CDR twin is F48, and F47 exercises a row above the
+eight-bit boundary on CAR only, so F49 is its CDR twin. F50 and F51 take the same two
+commands to row 4095 with the heap top at 4096 - the highest address the twelve-bit row
+field can name, and the first frontier that is one past it. Building that case is also what
+found the image builder padding to `hp + 1` words, which a 4096-deep heap cannot hold.
+
+The harness that runs these rows is stricter than the one the review saw: the host drives a
+different command, operand and write data from the cycle after the latch, so a path reading
+the port instead of its latched copy produces a result no row names; the EXEC cycle with the
+request still high is sampled, and the strobe has to be the same on it as on the cycle after
+the request is dropped; and the first edge after completion is sampled for `done` low and no
+strobe. `tests/test_m2.py` mutates the RTL three ways - a heap address from the live port, a
+read strobe ANDed with `start`, and an IDLE that does not clear `done` - and requires each
+mutant to fail.
+
+51 fixtures. Each row is one command on one operand, because
 `docs/TDD.md` asks for one fixture per change; the sequence rows (F18, F19, F38) carry a
 precondition, which is what a refusal contract needs, and F39 is a timing claim the
 harness asserts rather than a value.

@@ -1321,6 +1321,127 @@
         "hp": "unchanged",
         "sp": "unchanged"
       }
+    },
+    {
+      "id": "M2-F48",
+      "claim": "M2-06",
+      "group": "m2",
+      "title": "CDR refuses a cons word with reserved bits set that names a live row",
+      "command": "CDR",
+      "class": "invalid",
+      "operand": {
+        "kind": "invalid",
+        "word": "0x18003"
+      },
+      "operand_text": "`(CDR 0x18003)`, tag 01, reserved bit 15 set, row 3 - a live row; the twin of M2-F45, which only exercises CAR",
+      "expect": {
+        "verdict": "refuse",
+        "region": null,
+        "field": null,
+        "bits": null,
+        "err": 4,
+        "reads": [],
+        "writes": [],
+        "obj": "preserved",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F49",
+      "claim": "M2-04",
+      "group": "m2",
+      "title": "CDR reads a row above 255, which an eight-bit address would misread",
+      "command": "CDR",
+      "class": "live_cons",
+      "operand": {
+        "kind": "made_row_at",
+        "row": 300,
+        "car": "0x20015",
+        "cdr": "0x20037"
+      },
+      "operand_text": "`(CDR` of row 300, above the eight-bit boundary`)`; the twin of M2-F47, which only exercises CAR",
+      "expect": {
+        "verdict": "result",
+        "region": "heap",
+        "field": "cdr",
+        "bits": [
+          35,
+          18
+        ],
+        "err": 0,
+        "reads": [
+          "heap"
+        ],
+        "writes": [],
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F50",
+      "claim": "M2-04",
+      "group": "m2",
+      "title": "CAR of the last addressable row, with the heap top one past it",
+      "command": "CAR",
+      "class": "live_cons",
+      "operand": {
+        "kind": "made_row_at",
+        "row": 4095,
+        "car": "0x1A5A5",
+        "cdr": "0x16565"
+      },
+      "operand_text": "`(CAR` of row 4095 with `hp` at 4096 - the top of the twelve-bit heap address`)`",
+      "expect": {
+        "verdict": "result",
+        "region": "heap",
+        "field": "car",
+        "bits": [
+          17,
+          0
+        ],
+        "err": 0,
+        "reads": [
+          "heap"
+        ],
+        "writes": [],
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
+    },
+    {
+      "id": "M2-F51",
+      "claim": "M2-04",
+      "group": "m2",
+      "title": "CDR of the last addressable row, with the heap top one past it",
+      "command": "CDR",
+      "class": "live_cons",
+      "operand": {
+        "kind": "made_row_at",
+        "row": 4095,
+        "car": "0x1A5A5",
+        "cdr": "0x16565"
+      },
+      "operand_text": "`(CDR` of row 4095 with `hp` at 4096`)`",
+      "expect": {
+        "verdict": "result",
+        "region": "heap",
+        "field": "cdr",
+        "bits": [
+          35,
+          18
+        ],
+        "err": 0,
+        "reads": [
+          "heap"
+        ],
+        "writes": [],
+        "obj": "unchanged",
+        "hp": "unchanged",
+        "sp": "unchanged"
+      }
     }
   ],
   "refusal_convention": {

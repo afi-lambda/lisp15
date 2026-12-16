@@ -47,6 +47,12 @@ CAR, CDR = 16, 17
 PRIME_Q = (0x2A5 << 18) | 0x1D3B7
 PRIME_OBJ = 0x20008
 
+# What the host drives once the command has been accepted: a different, legal command and a
+# different live cons. A path that reads `cmd`, `a`, `b` or `din` from the port instead of
+# its latched copy produces this command's result, and every expectation still names the
+# one that was accepted - so it fails instead of quietly agreeing.
+DECOY = {"cmd": M1.CMD_READ_STACK, "a": O.cons(4), "b": O.cons(2), "din": 0x3FFFF}
+
 
 class Machine:
     """One simulator, one script of transactions, sampled per edge."""
@@ -83,14 +89,29 @@ class Machine:
                 await ctx.delay(1e-9)
                 armed = snapshot(ctx, self.dut)
                 edges = []
+                exec_high = None
                 for edge in range(3):
                     await ctx.tick()
                     if edge == 0:
+                        # the EXEC cycle with the request still high: a path that samples
+                        # `start` live is visible here and nowhere else
+                        exec_high = snapshot(ctx, self.dut)
                         ctx.set(self.dut.start, 0)
+                        # and the host changes everything it drove. The command that was
+                        # accepted has to win; a design reading the port live gets the
+                        # decoy, which no expectation names
+                        ctx.set(self.dut.cmd, DECOY["cmd"])
+                        ctx.set(self.dut.a, DECOY["a"])
+                        ctx.set(self.dut.b, DECOY["b"])
+                        ctx.set(self.dut.din, DECOY["din"])
                     edges.append(snapshot(ctx, self.dut))
+                # the first edge after completion, with a new request already possible: a
+                # `done` that stays high until the next issue cannot pass this
                 ctx.set(self.dut.start, 0)
                 await ctx.tick()
-                out.append({"idle": idle, "armed": armed, "edges": edges})
+                after = snapshot(ctx, self.dut)
+                out.append({"idle": idle, "armed": armed, "exec_high": exec_high,
+                            "edges": edges, "after": after})
 
         self.sim.add_testbench(bench)
         self.sim.add_clock(1e-6)
@@ -146,9 +167,22 @@ def check_window(tag, txn, before, capture=None, moves=()):
     `moves`, which may change only on the capture edge. `capture` names the fields that are
     allowed to change there.
     """
-    samples = [txn["idle"], txn["armed"], *txn["edges"]]
+    samples = [txn["idle"], txn["armed"], txn["exec_high"], *txn["edges"], txn["after"]]
     assert txn["idle"]["start"] == 0, (tag, "the idle sample was taken with start high")
     assert txn["armed"]["start"] == 1, (tag, "the armed sample was taken with start low")
+    # the cycle after the latch, with the request still high: the one sample a path that
+    # reads `start` live cannot survive, and the cycle the strobe has to be on already
+    assert txn["exec_high"] is not None and txn["exec_high"]["start"] == 1, \
+        (tag, "the EXEC cycle with the request high was not sampled")
+    assert txn["exec_high"]["done"] == 0, (tag, "done on the cycle after the latch")
+    assert strobes(txn["exec_high"]) == strobes(txn["edges"][0]), \
+        (tag, "the strobe changed the moment the host dropped the request",
+         strobes(txn["exec_high"]), strobes(txn["edges"][0]))
+    # the first edge after completion: done low again, nothing strobing. A completion that
+    # holds done until the next request is issued cannot pass this
+    assert txn["after"]["start"] == 0, (tag, "the sample after completion was taken armed")
+    assert txn["after"]["done"] == 0, (tag, "done stayed high after completion")
+    assert strobes(txn["after"]) == set(), (tag, "a strobe after completion", strobes(txn["after"]))
     for field in ("q", "obj", "hp", "sp"):
         if field in moves:
             for sample in [txn["idle"], txn["armed"], txn["edges"][0], txn["edges"][1]]:
@@ -212,9 +246,7 @@ def check_refusal(txn, code, before):
     # the new code from the edge that leaves EXEC onwards
     assert idle["err"] == before["err"], (idle["err"], before["err"])
     assert [e["err"] for e in edges] == [0, code, code], [e["err"] for e in edges]
-    for field in ("q", "obj", "hp", "sp"):
-        assert held([idle, txn["armed"], *edges], field, before[field]), \
-            (field, [hex(s[field]) for s in [idle, txn["armed"], *edges]])
+    check_window("refusal", txn, before)
 
 
 def check_cons(txn, before, a, b):

@@ -150,7 +150,12 @@ class Built:
         them, and if it does not, the fixture fails instead of reading a preloaded row.
         """
         img = boot_image()
-        while len(img.heap) <= self.hp:
+        # pad to the frontier, and no further: every address below `hp` has to exist so the
+        # machine can read it, and index `hp` itself is the first dead row - a fixture that
+        # wants a cell there makes it with a CONS. Stopping at `hp` is also what keeps the
+        # top-of-heap case constructible: one more word and the init no longer fits the
+        # 4096-deep heap
+        while len(img.heap) < min(self.hp, self.O.HEAP_CELLS):
             img.heap.append(0)
         for row, (car, cdr) in self.rows.items():
             if row in self.machine_rows:
@@ -432,6 +437,22 @@ them back.
 |---|---|---|---|---|---|---|
 """
     tail = f"""
+
+The last four rows close a coverage hole the eighth review named: F45 exercises the
+reserved-bit refusal on CAR only, so its CDR twin is F48, and F47 exercises a row above the
+eight-bit boundary on CAR only, so F49 is its CDR twin. F50 and F51 take the same two
+commands to row 4095 with the heap top at 4096 - the highest address the twelve-bit row
+field can name, and the first frontier that is one past it. Building that case is also what
+found the image builder padding to `hp + 1` words, which a 4096-deep heap cannot hold.
+
+The harness that runs these rows is stricter than the one the review saw: the host drives a
+different command, operand and write data from the cycle after the latch, so a path reading
+the port instead of its latched copy produces a result no row names; the EXEC cycle with the
+request still high is sampled, and the strobe has to be the same on it as on the cycle after
+the request is dropped; and the first edge after completion is sampled for `done` low and no
+strobe. `tests/test_m2.py` mutates the RTL three ways - a heap address from the live port, a
+read strobe ANDed with `start`, and an IDLE that does not clear `done` - and requires each
+mutant to fail.
 
 {len(table["fixtures"])} fixtures. Each row is one command on one operand, because
 `docs/TDD.md` asks for one fixture per change; the sequence rows (F18, F19, F38) carry a
