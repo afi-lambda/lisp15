@@ -150,7 +150,11 @@ def check_addressed_read(txn, region, addr, want_q, before, tag):
     assert strobes(edges[1]) == set() and strobes(edges[2]) == set(), \
         (tag, "a strobe after the read", strobes(edges[1]), strobes(edges[2]))
     assert edges[0][region]["r_addr"] == addr, (tag, edges[0][region]["r_addr"], addr)
-    check_window(tag, txn, before, capture=("q",), moves=("q",))
+    check_window(tag, txn, before, moves=("q",))
+    # the value the capture must produce has to differ from the one it replaces: a read that
+    # never happened and left q alone would otherwise pass against an equal expectation
+    assert before["q"] != want_q, (tag, "the readback cannot tell a capture from no capture",
+                                   hex(before["q"]), hex(want_q))
     assert edges[2]["q"] == want_q, (tag, hex(edges[2]["q"]), hex(want_q))
 
 
@@ -159,13 +163,14 @@ def held(samples, field, value):
     return all(s[field] == value for s in samples)
 
 
-def check_window(tag, txn, before, capture=None, moves=()):
+def check_window(tag, txn, before, moves=()):
     """One contract for every transaction the runner scores.
 
     Every sample in the window - the armed IDLE cycle, the three EXEC/DONE edges and the
     capture - must hold every output at its previous value, except the fields named in
-    `moves`, which may change only on the capture edge. `capture` names the fields that are
-    allowed to change there.
+    `moves`, which may change on the capture edge and not before it. The parameter used to
+    be split into `moves` and `capture`, but every caller passed the same fields in both, so
+    the inner "moved at the end" branch was unreachable; one list says what is true.
     """
     samples = [txn["idle"], txn["armed"], txn["exec_high"], *txn["edges"], txn["after"]]
     assert txn["idle"]["start"] == 0, (tag, "the idle sample was taken with start high")
@@ -187,8 +192,6 @@ def check_window(tag, txn, before, capture=None, moves=()):
         if field in moves:
             for sample in [txn["idle"], txn["armed"], txn["edges"][0], txn["edges"][1]]:
                 assert sample[field] == before[field], (tag, field, "moved early")
-            if capture is None or field not in capture:
-                assert txn["edges"][2][field] == before[field], (tag, field, "moved at the end")
         else:
             assert held(samples, field, before[field]), \
                 (tag, field, [hex(x[field]) for x in samples])
@@ -224,7 +227,7 @@ def check_result(txn, region, addr, want_q, before):
     assert edges[0]["q"] == before["q"] and edges[1]["q"] == before["q"], \
         ("q moved before the capture edge", hex(edges[0]["q"]), hex(before["q"]))
     assert edges[2]["q"] == want_q, (hex(edges[2]["q"]), hex(want_q))
-    check_window("result", txn, before, capture=("q",), moves=("q",))
+    check_window("result", txn, before, moves=("q",))
     assert edges[2]["hp"] == before["hp"], (edges[2]["hp"], before["hp"])
     assert edges[2]["sp"] == before["sp"], (edges[2]["sp"], before["sp"])
 
@@ -264,7 +267,7 @@ def check_cons(txn, before, a, b):
     assert [e["done"] for e in edges] == [0, 0, 1], [e["done"] for e in edges]
     assert idle["err"] == before["err"] and [e["err"] for e in edges] == [0, 0, 0], \
         (idle["err"], [e["err"] for e in edges])
-    check_window("cons", txn, before, capture=("hp", "obj"), moves=("hp", "obj"))
+    check_window("cons", txn, before, moves=("hp", "obj"))
     assert edges[2]["q"] == before["q"], "CONS moved q"
     assert edges[2]["hp"] == before["hp"] + 1
     assert edges[2]["obj"] == (O.TAG_CONS << O.TAG_SHIFT) | before["hp"]
@@ -329,10 +332,14 @@ def run_fixture(fx, spec, codes):
     # zeros, and a readback after a refusal would clear the error the next command has to
     # recover from.
     readbacks = []
+    scrubs = []
     for i, row in enumerate(sorted(built.machine_rows)):
         if i:
             # scrub q between two readbacks, or a second read whose cell equals the first
-            # result cannot be told from a read that never happened
+            # result cannot be told from a read that never happened. The scrub is a
+            # transaction too, and it is checked as one below: an unchecked stimulus is a
+            # precondition the checker assumes without establishing
+            scrubs.append(len(steps))
             steps.append({"cmd": M1.CMD_NULL, "a": O.NIL})
         readbacks.append((len(steps), row))
         steps.append({"cmd": M1.CMD_READ_HEAP, "a": row})
@@ -393,6 +400,15 @@ def run_fixture(fx, spec, codes):
             ("F38: the scored CAR does not start from the refusal", car["idle"]["err"])
         assert car["armed"]["err"] == codes["invalid"], \
             ("F38: the armed sample lost the error", car["armed"]["err"])
+    for index in scrubs:
+        # NULL of NIL is T, and a scrub that did not do that did not separate the readbacks
+        scrub = out[index]
+        assert [e["done"] for e in scrub["edges"]] == [0, 0, 1], (fx["id"], "scrub done")
+        assert [e["err"] for e in scrub["edges"]] == [0, 0, 0], (fx["id"], "scrub err")
+        assert all(strobes(s) == set() for s in
+                   [scrub["idle"], scrub["armed"], scrub["exec_high"],
+                    *scrub["edges"], scrub["after"]]), (fx["id"], "a scrub strobed")
+        assert scrub["edges"][2]["q"] == O.t(), (fx["id"], "the scrub left the wrong q")
     for index, row in readbacks:
         prior = out[index - 1]["edges"][2] if index else {"q": PRIME_Q}
         check_addressed_read(out[index], "heap", row, O.make_cell(*built.rows[row]),

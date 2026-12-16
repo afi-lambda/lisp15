@@ -47,8 +47,12 @@ the same token.
 
 ## The convention every refusal row depends on
 
-`q` and `obj` are primed with `0x1F0CF` and `0x20008` before each refusal row, and
-preservation is asserted on all three edges and against all seven regions. Without
+`q` and `obj` are primed with `PRIME_Q` (`(0x2A5 << 18) | 0x1D3B7`, chosen so it is no
+fixture's result and no fixture's operand) and `0x20008` before the first transaction of
+a fixture, and preservation is asserted on every edge and against all seven regions. The
+prime is set once: a refusal that follows another command preserves the value that
+command really left in `q`, not the prime, and the harness compares it with that
+predecessor. Without
 that, "q is preserved" is vacuous: a refusal that zeroes `q` passes whenever the reset
 value is also zero, and a state comparison before and after cannot see a write of the
 old value. The same rule covers setup: rows and records a fixture pokes are read back
@@ -134,5 +138,8 @@ precondition, which is what a refusal contract needs, and F39 is a timing claim 
 harness asserts rather than a value.
 
 Expected words are computed from the row the fixture builds or the record the image
-holds, and `--check` requires them to be pairwise distinct: two fixtures that expect
-the same word would let a selector defect pass both.
+holds, and `--check` requires every result word to be distinct from every other result
+word: two fixtures that expect the same word would let a selector defect pass both.
+Predicate rows are excluded from that check - they legitimately repeat T and NIL - and
+the check says nothing about a result coinciding with its own predecessor, which is the
+per-transaction comparison's job.

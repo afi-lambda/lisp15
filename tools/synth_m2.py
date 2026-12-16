@@ -50,31 +50,33 @@ class Top(Elaboratable):
         return m
 
 
+SCRIPT = "read_verilog build/m2.v; synth_ecp5 -top top; stat"
+
+
 def main():
+    import glob
+    import hashlib
+    import os
+
+    os.makedirs("build", exist_ok=True)
     top = Top()
     ports = [top.clk, top.start, top.cmd, top.a, top.b, top.din,
              top.q, top.obj, top.err, top.hp, top.sp, top.done]
     assert top.cmd.shape().width == 5, "the M2 probe must carry the widened port"
+    log, manifest = "build/m2_synth.log", "build/m2_synth.inputs"
+    # nothing from an earlier run may survive into this one: a failed build used to leave a
+    # manifest stamped with the new inputs beside an older log, which is the pair the
+    # validator then accepted
+    for stale in (log, manifest, log + ".partial", manifest + ".partial"):
+        if os.path.exists(stale):
+            os.remove(stale)
     open("build/m2.v", "w").write(verilog.convert(top, name="top", ports=ports))
     print("wrote build/m2.v")
-    r = subprocess.run(
-        ["yosys", "-p", "read_verilog build/m2.v; synth_ecp5 -top top; stat"],
-        capture_output=True, text=True,
-    )
-    out = r.stdout + r.stderr
-    open("build/m2_synth.log", "w").write(out)
-    # content-addressed provenance: a timestamp is invalidated by every checkout, a digest
-    # is invalidated only by a change to the RTL that produced these numbers
-    import hashlib
-    import glob
-    sources = sorted(glob.glob("src/lisp15/*.py")) + ["tools/synth_m2.py",
-                                                      "tools/synth_m1.py"]
-    digests = {p: hashlib.sha256(open(p, "rb").read()).hexdigest() for p in sources}
-    # the log the statistics come from is an artifact, so it is hashed too: a manifest
-    # that names its sources but not its output cannot bind the two together
-    digests["build/m2_synth.log"] = hashlib.sha256(
-        open("build/m2_synth.log", "rb").read()).hexdigest()
-    open("build/m2_synth.inputs", "w").write(json.dumps(digests, indent=2) + "\n")
+    version = subprocess.run(["yosys", "-V"], capture_output=True, text=True).stdout.strip()
+    r = subprocess.run(["yosys", "-p", SCRIPT], capture_output=True, text=True)
+    # the log records the tool and the settings that produced it, not just the output: a
+    # version and a command are not recoverable from a table of cell counts
+    out = f"# cmd: yosys -p {SCRIPT}\n# yosys: {version}\n" + r.stdout + r.stderr
     cells, in_stat = {}, False
     for line in out.splitlines():
         if "=== top ===" in line:
@@ -90,8 +92,28 @@ def main():
             print(f"{name:12s} {cells[name]}")
     print("total cells", sum(cells.values()))
     if r.returncode != 0:
-        print("yosys failed", r.returncode)
+        print("yosys failed", r.returncode, "- no log, no manifest, no statistics")
         sys.exit(1)
+    if not cells:
+        print("yosys reported success and the log has no statistics")
+        sys.exit(1)
+    open(log + ".partial", "w").write(out)
+    os.replace(log + ".partial", log)
+    # content-addressed provenance: a timestamp is invalidated by every checkout, a digest
+    # is invalidated only by a change to the RTL that produced these numbers. The manifest
+    # is written last and by rename, so it exists only beside the log it describes.
+    sources = sorted(glob.glob("src/lisp15/*.py")) + ["tools/synth_m2.py",
+                                                      "tools/synth_m1.py"]
+    digests = {p: hashlib.sha256(open(p, "rb").read()).hexdigest() for p in sources}
+    digests["build/m2.v"] = hashlib.sha256(open("build/m2.v", "rb").read()).hexdigest()
+    digests[log] = hashlib.sha256(open(log, "rb").read()).hexdigest()
+    record = {"tool": {"yosys": version, "script": SCRIPT},
+              "stat": {"cells": sum(cells.values()),
+                       "DP16KD": cells.get("DP16KD", 0),
+                       "PDPW16KD": cells.get("PDPW16KD", 0)},
+              "files": digests}
+    open(manifest + ".partial", "w").write(json.dumps(record, indent=2) + "\n")
+    os.replace(manifest + ".partial", manifest)
 
 
 if __name__ == "__main__":

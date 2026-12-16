@@ -63,12 +63,14 @@ def main():
     # One yosys run writes the mapped netlist and the statistics that count it. It writes
     # to a partial file: yosys writes the netlist before the run ends, so a failure after
     # that point would otherwise leave a complete-looking file at the published path.
-    r = subprocess.run(
-        ["yosys", "-p", "read_verilog build/m1.v; synth_ecp5 -top top; "
-                       f"write_verilog {partial}; stat"],
-        capture_output=True, text=True,
-    )
-    out = r.stdout + r.stderr
+    script = ("read_verilog build/m1.v; synth_ecp5 -top top; "
+              f"write_verilog {partial}; stat")
+    version = subprocess.run(["yosys", "-V"], capture_output=True, text=True).stdout.strip()
+    r = subprocess.run(["yosys", "-p", script], capture_output=True, text=True)
+    # the log names the tool and the command that produced it; the manifest cannot carry
+    # them - its keys are the file set verify_provenance requires exactly - so they are
+    # recorded here, where the digest of the manifest's sources still covers this script
+    out = f"# cmd: yosys -p {script}\n# yosys: {version}\n" + r.stdout + r.stderr
     open("build/m1_synth.log", "w").write(out)
     cells = {}
     in_stat = False

@@ -154,14 +154,14 @@
     {
       "id": "M2-07",
       "kind": "derived",
-      "statement": "Capacity is not reachability, in two regions. The heap has 4096 rows of which 207 are live at boot; the symbol region has 512 slots of which 26 are interned. The rest are words that pass check() and can never be dereferenced. Because liveness stops at the interned count, slots 26 to 511 are unreachable rather than empty.",
+      "statement": "Capacity is not reachability, in two regions. The heap has 4096 rows of which 207 are live at boot; the symbol region has 512 slots of which 26 are interned. The remaining heap rows are not live at boot - each becomes live the moment a CONS allocates it, so they are dead, not unreachable. The remaining symbol slots lie outside the fixed M2 interned range: liveness stops at the interned count, and M2 has no command that changes it.",
       "source": "src/lisp15/objects.py SYMBOL_SLOTS 512 vs SYMBOL_LIMIT 26, boot image hp 207",
       "value": {
         "heap_rows": 4096,
         "heap_live_at_boot": 207,
         "symbol_slots": 512,
         "symbol_live": 26,
-        "unreachable_slots": [
+        "outside_interned_range": [
           26,
           512
         ]
@@ -228,7 +228,7 @@
     {
       "id": "M2-11",
       "kind": "synthesis",
-      "statement": "M2 needs no new memory region. CAR reads heap; CDR reads heap or syms, one of the two per accepted operand. Both regions exist because M1 instantiates them, so the mapped block RAM count is unchanged - 14 DP16KD, measured on the M2 netlist, not inferred from the source.",
+      "statement": "M2 needs no new memory region. CAR reads heap; CDR reads heap or syms, one of the two per accepted operand. Both regions exist because M1 instantiates them, so the block RAM count is unchanged - 14 DP16KD in the M1 mapped netlist and 14 in the final statistics of the M2 synthesis log, not inferred from the source.",
       "source": "src/lisp15/m1.py regions; build/m1_netlist.v and build/m2_synth.log",
       "value": {
         "new_regions": [],
@@ -237,7 +237,7 @@
         "m1_blocks": 14,
         "m2_blocks": 14
       },
-      "verified_how": "DP16KD counted in build/m1_netlist.v (mapped output of tools/synth_m1.py) and in the final statistics of build/m2_synth.log (the synth_ecp5 run that writes build/m2.v; build/m2.v itself is Yosys input, not mapped output). Both builds come from this revision with the same toolchain and the same synth_ecp5 invocation. Freshness is by digest: tools/synth_m2.py records a SHA-256 of every RTL source and of both wrapper scripts in build/m2_synth.inputs, and the validator compares digests and the file set before it trusts a count.",
+      "verified_how": "DP16KD counted structurally in build/m1_netlist.v (one line per instantiated primitive; the mapped output of tools/synth_m1.py) and read from the final statistics block of build/m2_synth.log (the synth_ecp5 run that writes build/m2.v; build/m2.v itself is Yosys input, not mapped output). Freshness is by digest: tools/synth_m1.py records a SHA-256 of every RTL source, its wrapper and the netlist in build/m1_synth.inputs, and tools/synth_m2.py records the same for the sources, build/m2.v and the log, plus the yosys version and the script, in build/m2_synth.inputs - written only after the run succeeds. The validator checks every digest, the file set, that the log's header names the tool and script the manifest records, and that the count in the log equals the count the manifest recorded.",
       "verified_by": null,
       "build": {
         "m1": "python tools/synth_m1.py -> build/m1.v (Amaranth) and build/m1_netlist.v (mapped)",

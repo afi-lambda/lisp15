@@ -158,3 +158,110 @@ def test_m2_panel_refuses_what_the_spec_refuses():
     # the panel no longer types the boot constant: the plist is a field of record 0, and
     # the fixtures prove the machine reads it (M2-F44 patches it and gets the new value)
     assert "plist 26:9" in text
+
+
+def _m2_tree(root, *, log_dp=14, manifest_dp=14, header=True):
+    """A minimal tree that tools/m2_spec._m2_block_rams can be pointed at."""
+    import hashlib
+    import json
+
+    (root / "build").mkdir(parents=True, exist_ok=True)
+    (root / "src" / "lisp15").mkdir(parents=True, exist_ok=True)
+    sources = ["src/lisp15/m1.py", "tools/synth_m2.py", "tools/synth_m1.py"]
+    for rel in sources:
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("# stub\n")
+    script = "read_verilog build/m2.v; synth_ecp5 -top top; stat"
+    hdr = f"# cmd: yosys -p {script}\n# yosys: Yosys 9.9\n" if header else ""
+    (root / "build" / "m2_synth.log").write_text(
+        hdr + f"=== top ===\n    Number of cells: 9\n      DP16KD   {log_dp}\n")
+    (root / "build" / "m2.v").write_text("// m2\n")
+    files = {rel: hashlib.sha256((root / rel).read_bytes()).hexdigest() for rel in sources}
+    files["build/m2.v"] = hashlib.sha256((root / "build/m2.v").read_bytes()).hexdigest()
+    files["build/m2_synth.log"] = hashlib.sha256(
+        (root / "build" / "m2_synth.log").read_bytes()).hexdigest()
+    record = {"tool": {"yosys": "Yosys 9.9", "script": script},
+              "stat": {"cells": 9, "DP16KD": manifest_dp, "PDPW16KD": 0},
+              "files": files}
+    (root / "build" / "m2_synth.inputs").write_text(json.dumps(record, indent=2))
+    return root / "build" / "m2_synth.log"
+
+
+def test_m2_block_rams_binds_the_log_to_its_build(tmp_path):
+    """M2-11 - the count comes from the log that was built, not from a log near it
+    Claims: the manifest names the tool, the script and the log's digest; a log whose stated count differs from the manifest's, a log with no recorded tool or command, and a log edited after the build are each refused
+    """
+    import m2_spec
+
+    root = tmp_path / "ok"
+    _m2_tree(root)
+    assert m2_spec._m2_block_rams(root=root) == 14
+
+    root = tmp_path / "count_differs"
+    _m2_tree(root, manifest_dp=13)
+    with pytest.raises(AssertionError, match="disagree"):
+        m2_spec._m2_block_rams(root=root)
+
+    root = tmp_path / "no_header"
+    _m2_tree(root, header=False)
+    with pytest.raises(AssertionError, match="the log does not record the command"):
+        m2_spec._m2_block_rams(root=root)
+
+    root = tmp_path / "edited_after"
+    log = _m2_tree(root)
+    log.write_text(log.read_text().replace("DP16KD   14", "DP16KD   15"))
+    with pytest.raises(AssertionError, match="changed since"):
+        m2_spec._m2_block_rams(root=root)
+
+
+def test_m1_block_rams_counts_instances_not_substrings(tmp_path):
+    """M2-11 - the M1 block count is a count of instantiated primitives
+    Claims: only lines that instantiate DP16KD or PDPW16KD are counted; the same name in a comment or an attribute is not an instance, and a manifest that does not name the netlist is refused
+    """
+    import hashlib
+    import json
+
+    import m2_spec
+
+    root = tmp_path
+    (root / "build").mkdir()
+    netlist = ("// DP16KD PDPW16KD in a comment\n"
+               "  DP16KD #(\n    .DATA_WIDTH_A(18)\n  ) a (\n"
+               "  PDPW16KD #(\n  ) b (\n"
+               "  (* comment = \"DP16KD\" *)\n")
+    (root / "build" / "m1_netlist.v").write_text(netlist)
+    digest = hashlib.sha256(netlist.encode()).hexdigest()
+    (root / "build" / "m1_synth.inputs").write_text(
+        json.dumps({"build/m1_netlist.v": digest}))
+    assert m2_spec._m1_block_rams(root=root) == 2
+
+    (root / "build" / "m1_synth.inputs").write_text(json.dumps({"src/lisp15/m1.py": "x"}))
+    with pytest.raises(AssertionError, match="does not name the netlist"):
+        m2_spec._m1_block_rams(root=root)
+
+
+def test_a_failed_synth_m2_publishes_nothing(tmp_path):
+    """M2-11 - a run that ends in failure leaves no manifest and no log beside its inputs
+    Claims: a yosys exit that is not zero removes the log and the manifest of an earlier run and writes neither; the manifest appears only after a run that succeeded
+    """
+    import shutil
+    import subprocess
+
+    root = os.path.join(os.path.dirname(__file__), "..")
+    stub = tmp_path / "bin"
+    stub.mkdir()
+    yosys = stub / "yosys"
+    yosys.write_text("#!/bin/sh\ncase \"$1\" in -V) echo 'Yosys 9.9 (stub)'; exit 0;; esac\nexit 1\n")
+    yosys.chmod(0o755)
+    build = tmp_path / "build"
+    build.mkdir()
+    (build / "m2_synth.log").write_text("stale log\n")
+    (build / "m2_synth.inputs").write_text("{}\n")
+    env = dict(os.environ, PATH=f"{stub}:{os.environ['PATH']}",
+               PYTHONPATH=os.path.join(os.path.abspath(root), "src"))
+    r = subprocess.run([sys.executable, os.path.join(root, "tools", "synth_m2.py")],
+                       cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert r.returncode != 0, r.stdout[-400:]
+    assert not (build / "m2_synth.inputs").exists(), "a manifest outlived a failed build"
+    assert not (build / "m2_synth.log").exists(), "a log outlived a failed build"

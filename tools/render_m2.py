@@ -374,9 +374,9 @@ def main(argv):
                        "entering EXEC, strobes during EXEC, err leaving EXEC,", 8.5,
                        d.MUTED))
     body.append(d.text(40, ky + 58,
-                       "done leaving DONE. A read captures a region's output, a "
-                       "predicate captures the operand, and that is the whole difference.",
-                       8.5, d.MUTED))
+                       "done leaving DONE. A read captures a region's output; a predicate "
+                       "captures a verdict computed from the latched operands, and that is "
+                       "the whole difference.", 8.5, d.MUTED))
 
     body.append(d.text(660, ky + 28, "what the picture is not", 10, INK, weight="bold"))
     body.append(d.text(660, ky + 44,
@@ -385,10 +385,12 @@ def main(argv):
                        d.MUTED))
     body.append(d.text(660, ky + 58,
                        "panel says simulation rather than measurement. The counts are the "
-                       "proved part \u2014 262144 words classified, with check and is_live", 8.5,
-                       d.MUTED))
+                       "proved part \u2014 an exhaustive Python classification at the boot "
+                       "state, 262144 words, with check and is_live agreeing on every one of",
+                       8.5, d.MUTED))
     body.append(d.text(660, ky + 72,
-                       "agreeing on every one of them.", 8.5, d.MUTED))
+                       "them; the lanes above are the finite set of RTL fixture runs.",
+                       8.5, d.MUTED))
 
     gy = 800
     body.append(d.text(40, gy, "not in M2:", 8.5, d.MUTED, weight="bold"))

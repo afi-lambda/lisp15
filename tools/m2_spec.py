@@ -104,7 +104,17 @@ def action(spec, command, cls):
 # ------------------------------------------------------------------- the checks
 
 def check_classifier(spec):
-    """All 2^18 words classify, exactly one class each, and M1 agrees word for word."""
+    """Every word lands in one class by first match, and the buckets agree with M1.
+
+    What this is: an exhaustive run of the ordered rule list over all 262144 words at the
+    boot state, checking that each word gets exactly one class and that the well-formed and
+    live buckets agree with `objects.check` and `objects.is_live` word for word.
+
+    What it is not: a proof that the raw rules are disjoint. A malformed cons with low row
+    bits below `hp` satisfies the malformed-cons rule and the raw live-cons rule both; the
+    reason it lands in `invalid` is that the malformed rule is tried first. The count sum
+    follows from incrementing one bucket per word, not from the rules partitioning the space.
+    """
     from lisp15 import objects as O
 
     state = state_of(spec)
@@ -273,7 +283,7 @@ def check_derived(spec):
     assert v7["heap_rows"] == O.HEAP_CELLS and img.hp == v7["heap_live_at_boot"] == 207
     assert v7["symbol_slots"] == O.SYMBOL_SLOTS == 512
     assert v7["symbol_live"] == len(img.symbols) == 26
-    assert v7["unreachable_slots"] == [v7["symbol_live"], v7["symbol_slots"]]
+    assert v7["outside_interned_range"] == [v7["symbol_live"], v7["symbol_slots"]]
 
     # M2-08: CDR(NIL) lands on record 0's plist, with no branch.
     v8 = claim(spec, "M2-08")["value"]
@@ -326,38 +336,54 @@ def check_derived(spec):
     return True
 
 
-def _m2_block_rams():
-    """DP16KD instances in the M2 netlist, and the netlist has to be current."""
-    # the mapped netlist is what yosys reports in the synthesis log; the Amaranth output
-    # has no DP16KD instances until it is mapped, so counting there returns zero.
-    # Freshness is by digest, not by mtime: a checkout touches every file, and a timestamp
-    # check then fails on a log that is still exactly right.
+def _m2_block_rams(root=None):
+    """Block RAMs counted from M2's synthesis log, and the log has to be the one built.
+
+    The count is read from the final statistics block yosys printed, and compared with the
+    same count the manifest recorded: a log swapped for another with the same total is
+    refused, because the manifest names the log's digest and the tool and script that
+    produced it.
+    """
     import glob
     import hashlib
     import json
     import re
-    path = os.path.join(HERE, "..", "build", "m2_synth.log")
-    inputs = os.path.join(HERE, "..", "build", "m2_synth.inputs")
+    root = root or os.path.join(HERE, "..")
+    path = os.path.join(root, "build", "m2_synth.log")
+    inputs = os.path.join(root, "build", "m2_synth.inputs")
     if not os.path.exists(path) or not os.path.exists(inputs):
         raise AssertionError("run tools/synth_m2.py: its log and input digests are missing")
-    recorded = json.load(open(inputs))
-    for rel, digest in recorded.items():
-        full = os.path.join(HERE, "..", rel)
+    record = json.load(open(inputs))
+    assert set(record) == {"tool", "stat", "files"}, \
+        ("the manifest does not record the tool, the statistics and the files", sorted(record))
+    files, tool, stat = record["files"], record["tool"], record["stat"]
+    for rel, digest in files.items():
+        full = os.path.join(root, rel)
         now = hashlib.sha256(open(full, "rb").read()).hexdigest()
         assert now == digest, f"{rel} changed since build/m2_synth.log was written"
-    current = sorted(os.path.relpath(p, os.path.join(HERE, ".."))
-                     for p in glob.glob(os.path.join(HERE, "..", "src/lisp15/*.py")))
+    assert "build/m2_synth.log" in files, \
+        "the manifest does not name the log the statistics come from"
+    current = sorted(os.path.relpath(p, root)
+                     for p in glob.glob(os.path.join(root, "src/lisp15/*.py")))
     current += ["tools/synth_m2.py", "tools/synth_m1.py"]
-    sources_recorded = {k for k in recorded if not k.startswith("build/")}
+    sources_recorded = {k for k in files if not k.startswith("build/")}
     assert set(current) == sources_recorded, \
         ("the file set changed since that synthesis",
          sorted(set(current) ^ sources_recorded))
-    source = os.path.join(HERE, "..", "src", "lisp15", "m1.py")
     text = open(path).read()
+    header = text.splitlines()[:2]
+    assert header and header[0] == f"# cmd: yosys -p {tool['script']}", \
+        ("the log does not record the command the manifest names", header[:1], tool["script"])
+    assert "synth_ecp5 -top top" in tool["script"], tool["script"]
+    assert header[1] == f"# yosys: {tool['yosys']}" and tool["yosys"], \
+        ("the log does not record the tool version the manifest names", header[1:2])
     tail = text[text.rfind("=== top ==="):]
     found = [int(m) for m in re.findall(r"^\s+(?:DP16KD|PDPW16KD)\s+(\d+)\s*$", tail, re.M)]
     assert found, "no block RAM count in the synthesis log"
-    return sum(found)
+    total = sum(found)
+    assert total == stat["DP16KD"] + stat["PDPW16KD"], \
+        ("the log and the manifest disagree on the block RAM count", total, stat)
+    return total
 
 
 def _fixtures():
@@ -385,6 +411,33 @@ def _m1_block_rams():
     with open(os.path.join(root, "build", "m1_netlist.v")) as f:
         text = f.read()
     return text.count("DP16KD") + text.count("PDPW16KD")
+
+
+def _m1_block_rams(root=None):
+    """Block RAM instances in the M1 mapped netlist, which must be the netlist that built.
+
+    Counted structurally - one line per instantiated primitive - rather than by counting a
+    substring: the name also appears in cell type strings and can appear in a comment, and
+    a count that takes those with it is not a count of instances.
+    """
+    import hashlib
+    import json
+    import re
+    root = root or os.path.join(HERE, "..")
+    manifest = os.path.join(root, "build", "m1_synth.inputs")
+    if not os.path.exists(manifest):
+        raise AssertionError("run tools/synth_m1.py: its input digests are missing")
+    recorded = json.load(open(manifest))
+    netlist = "build/m1_netlist.v"
+    assert netlist in recorded, \
+        "the manifest does not name the netlist it would be counting"
+    for rel, digest in recorded.items():
+        full = os.path.join(root, rel)
+        now = hashlib.sha256(open(full, "rb").read()).hexdigest()
+        assert now == digest, f"{rel} changed since build/m1_netlist.v was written"
+    with open(os.path.join(root, netlist)) as f:
+        text = f.read()
+    return len(re.findall(r"^\s+(?:DP16KD|PDPW16KD)\s+#\(", text, re.M))
 
 
 def _measure_timing(img, M):

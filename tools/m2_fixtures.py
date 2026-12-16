@@ -9,9 +9,11 @@ The first version of this file checked the region, the field and the error, and 
 found that in the first paragraph of their answers: the thing a test asserts was the
 one thing not checked, and the A/B/C substitution had left stale text behind. So `q`
 is now computed here, from the row the fixture builds and the record the image holds,
-and the expected results must be pairwise distinct, because a `q` that coincides with
-something the harness just did is the classic way for a fixture to pass for the wrong
-reason.
+and the expected result words are checked to be distinct from one another, because a `q`
+that coincides with another fixture's result is a way for a selector defect to pass
+unseen. The predicate rows are outside that check: they return T or NIL by design. What
+catches a missed capture is a comparison with the value that transaction's own prior `q`
+held, which is asserted per transaction rather than across the table.
 
     .venv/bin/python tools/m2_fixtures.py --check
     .venv/bin/python tools/m2_fixtures.py --write    # regenerate the table
@@ -58,6 +60,10 @@ class Built:
         self.machine_rows = set()
         self.rows = {}
         self.made_records = {}
+        # one recipe, one build: building the same operand dict twice allocates the row
+        # its pointer names a second time, so the validator and the runner would be
+        # looking at different rows while both claiming to model the fixture
+        self._built = set()
         self.names = {name: i for i, name in enumerate(self.img.symbols)}
 
     def symbol(self, name):
@@ -89,6 +95,9 @@ class Built:
     def operand(self, spec, bound=None):
         if spec.get("kind") == "same_as" or "same_as" in spec:
             return bound
+        assert id(spec) not in self._built, \
+            ("this operand recipe was built twice, which allocates its row twice", spec)
+        self._built.add(id(spec))
         O = self.O
         kind = spec["kind"]
         if kind == "symbol":
@@ -253,7 +262,10 @@ def check(spec, table):
             # first version accepted either T or NIL, which would have passed with the
             # command inverted.
             assert f["command"] in PREDICATES, f["id"]
-            a = built.operand(f["operand"])
+            # the operand is already built above, once for every fixture: building it again
+            # here allocated a second row, so the validator's pointers named rows the
+            # runner's did not
+            a = word
             b = built.operand(f["operand_b"], a) if f.get("operand_b") else None
             for word_ in (a, b):
                 if word_ is not None:
@@ -422,8 +434,12 @@ the same token.
 
 ## The convention every refusal row depends on
 
-`q` and `obj` are primed with `0x1F0CF` and `0x20008` before each refusal row, and
-preservation is asserted on all three edges and against all seven regions. Without
+`q` and `obj` are primed with `PRIME_Q` (`(0x2A5 << 18) | 0x1D3B7`, chosen so it is no
+fixture's result and no fixture's operand) and `0x20008` before the first transaction of
+a fixture, and preservation is asserted on every edge and against all seven regions. The
+prime is set once: a refusal that follows another command preserves the value that
+command really left in `q`, not the prime, and the harness compares it with that
+predecessor. Without
 that, "q is preserved" is vacuous: a refusal that zeroes `q` passes whenever the reset
 value is also zero, and a state comparison before and after cannot see a write of the
 old value. The same rule covers setup: rows and records a fixture pokes are read back
@@ -460,8 +476,11 @@ precondition, which is what a refusal contract needs, and F39 is a timing claim 
 harness asserts rather than a value.
 
 Expected words are computed from the row the fixture builds or the record the image
-holds, and `--check` requires them to be pairwise distinct: two fixtures that expect
-the same word would let a selector defect pass both.
+holds, and `--check` requires every result word to be distinct from every other result
+word: two fixtures that expect the same word would let a selector defect pass both.
+Predicate rows are excluded from that check - they legitimately repeat T and NIL - and
+the check says nothing about a result coinciding with its own predecessor, which is the
+per-transaction comparison's job.
 """
     return head + "\n".join(rows) + tail
 
@@ -476,7 +495,7 @@ def main(argv):
         print(f"wrote {TABLE}")
     total = len(table["fixtures"])
     refusals = sum(1 for f in table["fixtures"] if f["expect"]["verdict"] == "refuse")
-    print(f"{total} fixtures, every expectation derived and every expected word distinct")
+    print(f"{total} fixtures, every expectation derived and every result word distinct")
     print(f"  {total - refusals} expecting a result, {refusals} expecting a refusal")
     return 0
 

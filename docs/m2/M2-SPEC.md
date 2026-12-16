@@ -61,8 +61,12 @@ The dispatch is not a list of class names, because "class" turned out to mean fo
 different things in version 0.1: seven names in the prose, seven plus `dead` in the
 claims, seven rows in the table, and two dead rows outside it. It is now an ordered
 rule list over the 18-bit word — first match wins — and the validator enumerates all
-262144 words through it, requires that each word matches exactly one class, and then
-compares the result with `objects.check` and `objects.is_live` word by word.
+262144 words through it at the boot state, requires that each word gets exactly one
+class, and compares the well-formed and live buckets with `objects.check` and
+`objects.is_live` word by word. That is first-match classification, not a proof that the
+raw rules are disjoint: a malformed cons whose low row bits are below `hp` satisfies the
+malformed-cons rule and the raw live-cons rule both, and it lands in `invalid` because
+the malformed rule is tried first.
 
 The classes are `fixnum`, `live_cons`, `dead_cons`, `live_symbol`, `dead_symbol`,
 `nil`, `function`, `character` and `invalid`. `dead` is a liveness state of two
@@ -91,9 +95,12 @@ that.
 
 M2-07 is the consequence worth drawing: capacity is not reachability. The heap has
 4096 rows and 207 are live at boot; the symbol region has 512 slots and 26 are
-interned. The rest are words that pass `check()` and can never be dereferenced,
-because liveness stops at the interned count. M2-08 is the corollary a reader will
-ask about: NIL is symbol 0, so CDR of NIL is CDR of a symbol and needs no branch, and
+interned. The remaining heap rows are not live at boot — not unreachable: each becomes
+live the moment a CONS allocates it, and row 207 is the counterexample the M1 panel
+already draws. The remaining symbol slots, 26 to 511, are outside the fixed M2 interned
+range: liveness stops at the interned count, and no M2 command changes it.
+
+M2-08 is the corollary a reader will ask about: NIL is symbol 0, so CDR of NIL is CDR of a symbol and needs no branch, and
 it returns record 0's plist, `0x10003` at boot. A walker that overruns `(A)`
 therefore lands on NIL's property list rather than faulting — worth stating in the
 panel instead of letting a reader discover it.
@@ -156,9 +163,10 @@ caught that, and the validator now requires the ghost table to be complete.
 
 `tools/m2_spec.py --check` runs four checks and refuses to pass if any fails:
 
-1. **The classifier is exhaustive.** All 262144 words, exactly one class each, and
-   `check()`/`is_live()` agree with the classification on every word. The counts
-   are asserted to sum to 2^18.
+1. **The classifier is exhaustive, by first match, at the boot state.** All 262144
+   words get one class each, and `check()`/`is_live()` agree with the classification on
+   every word. Disjointness of the raw rules is not claimed: the ordered list decides.
+   The counts are asserted to sum to 2^18.
 2. **Every class has one action per command.** No class falls through to an
    undefined outcome; accepts name a region and a field, refusals name an error.
 3. **Every derived claim equals M1.** Sixteen codes and a four-bit port, the two
@@ -178,10 +186,13 @@ built" and start saying what it measured.
 
 **Status now.** `status` is `implemented-in-simulation`. The two commands exist as
 `lisp15.m1.M2`, and `tools/m2_run.py` runs all 51 fixtures on the machine — the tests call
-that runner, and the panel calls it before it is allowed to say "simulated". M2
-synthesises to 567 LUT4 / 269 FF / 14 DP16KD, so the two commands cost 21 LUTs, one
-register for the widened port, and no new block RAM; the delta is asserted against the
-two netlists by the validator, which refuses a stale one.
+that runner, and the panel calls it before it is allowed to say "simulated". M2 synthesises to 567 LUT4 / 269 FF / 14 DP16KD, so the two commands cost 21 LUTs, one
+register for the widened port, and no new block RAM. The validator asserts the block-RAM
+counts and their delta: 14 read structurally from the M1 mapped netlist and 14 from the
+final statistics of the M2 synthesis log, each bound to its manifest's digests, with the
+log's recorded tool and script checked against the manifest. The LUT4 and FF numbers are
+results of those two cited runs as their logs report them; the validator does not assert
+the 21/1 delta.
 
 "Frozen" is checked rather than claimed. Equal resource totals are not evidence that two
 netlists are the same, so `tools/check_m1_frozen.py` emits M1 from `origin/main` and from
