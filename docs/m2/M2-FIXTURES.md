@@ -55,10 +55,12 @@ command really left in `q`, not the prime, and the harness compares it with that
 predecessor. Without
 that, "q is preserved" is vacuous: a refusal that zeroes `q` passes whenever the reset
 value is also zero, and a state comparison before and after cannot see a write of the
-old value. The same rule covers setup: rows and records a fixture pokes are read back
-through the harness and compared with this validator's values before the command is
-scored, so a CONS that swaps car and cdr cannot pass alongside CAR and CDR that swap
-them back.
+old value. The same rule covers setup, and only the rows it covers: every row the
+model expects a CONS to create is read back through the harness and compared with this
+validator's value before the command is scored, so a CONS that writes the wrong address
+or payload cannot pass. A `made_row`/`made_record` recipe is a preloaded row or record
+in the image, not a write: the fixture's own command reads it, and that read is what
+the expectation checks. They are not independently read back first.
 
 ## The table
 

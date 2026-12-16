@@ -160,7 +160,8 @@ def test_m2_panel_refuses_what_the_spec_refuses():
     assert "plist 26:9" in text
 
 
-def _m2_tree(root, *, log_dp=14, manifest_dp=14, header=True):
+def _m2_tree(root, *, log_dp=14, manifest_dp=14, header=True, manifest_cells=None,
+             with_m2v=True):
     """A minimal tree that tools/m2_spec._m2_block_rams can be pointed at."""
     import hashlib
     import json
@@ -175,14 +176,17 @@ def _m2_tree(root, *, log_dp=14, manifest_dp=14, header=True):
     script = "read_verilog build/m2.v; synth_ecp5 -top top; stat"
     hdr = f"# cmd: yosys -p {script}\n# yosys: Yosys 9.9\n" if header else ""
     (root / "build" / "m2_synth.log").write_text(
-        hdr + f"=== top ===\n    Number of cells: 9\n      DP16KD   {log_dp}\n")
+        hdr + f"=== top ===\n    Number of cells: 9\n      DP16KD   {log_dp}\n"
+        "=== design hierarchy ===\n    LUT4   4242\n")
     (root / "build" / "m2.v").write_text("// m2\n")
     files = {rel: hashlib.sha256((root / rel).read_bytes()).hexdigest() for rel in sources}
-    files["build/m2.v"] = hashlib.sha256((root / "build/m2.v").read_bytes()).hexdigest()
+    if with_m2v:
+        files["build/m2.v"] = hashlib.sha256((root / "build" / "m2.v").read_bytes()).hexdigest()
     files["build/m2_synth.log"] = hashlib.sha256(
         (root / "build" / "m2_synth.log").read_bytes()).hexdigest()
     record = {"tool": {"yosys": "Yosys 9.9", "script": script},
-              "stat": {"cells": 9, "DP16KD": manifest_dp, "PDPW16KD": 0},
+              "stat": {"cells": 9 if manifest_cells is None else manifest_cells,
+                       "DP16KD": manifest_dp, "PDPW16KD": 0},
               "files": files}
     (root / "build" / "m2_synth.inputs").write_text(json.dumps(record, indent=2))
     return root / "build" / "m2_synth.log"
@@ -214,6 +218,24 @@ def test_m2_block_rams_binds_the_log_to_its_build(tmp_path):
     with pytest.raises(AssertionError, match="changed since"):
         m2_spec._m2_block_rams(root=root)
 
+    # a manifest that does not name the Amaranth output it synthesised: drop the entry and
+    # the file, and the count is still the same - so nothing but the manifest check refuses
+    root = tmp_path / "no_m2v"
+    _m2_tree(root, with_m2v=False)
+    with pytest.raises(AssertionError, match="Amaranth output"):
+        m2_spec._m2_block_rams(root=root)
+
+    # the cell total recorded and the cell total in the log have to be the same number
+    root = tmp_path / "cells_differ"
+    _m2_tree(root, manifest_cells=7)
+    with pytest.raises(AssertionError, match="cell total"):
+        m2_spec._m2_block_rams(root=root)
+
+    # a later section with a cell-like number does not join the final statistics block
+    root = tmp_path / "later_section"
+    _m2_tree(root)
+    assert m2_spec._m2_block_rams(root=root) == 14
+
 
 def test_m1_block_rams_counts_instances_not_substrings(tmp_path):
     """M2-11 - the M1 block count is a count of instantiated primitives
@@ -226,18 +248,26 @@ def test_m1_block_rams_counts_instances_not_substrings(tmp_path):
 
     root = tmp_path
     (root / "build").mkdir()
+    (root / "src" / "lisp15").mkdir(parents=True)
+    (root / "tools").mkdir()
+    (root / "src" / "lisp15" / "m1.py").write_text("# stub\n")
+    (root / "tools" / "synth_m1.py").write_text("# stub\n")
+    (root / "tools" / "figures_model.py").write_text("# stub\n")
     netlist = ("// DP16KD PDPW16KD in a comment\n"
                "  DP16KD #(\n    .DATA_WIDTH_A(18)\n  ) a (\n"
                "  PDPW16KD #(\n  ) b (\n"
                "  (* comment = \"DP16KD\" *)\n")
     (root / "build" / "m1_netlist.v").write_text(netlist)
-    digest = hashlib.sha256(netlist.encode()).hexdigest()
-    (root / "build" / "m1_synth.inputs").write_text(
-        json.dumps({"build/m1_netlist.v": digest}))
+    expected = ["src/lisp15/m1.py", "tools/figures_model.py", "tools/synth_m1.py",
+                "build/m1_netlist.v"]
+    manifest = {rel: hashlib.sha256((root / rel).read_bytes()).hexdigest() for rel in expected}
+    (root / "build" / "m1_synth.inputs").write_text(json.dumps(manifest))
     assert m2_spec._m1_block_rams(root=root) == 2
 
-    (root / "build" / "m1_synth.inputs").write_text(json.dumps({"src/lisp15/m1.py": "x"}))
-    with pytest.raises(AssertionError, match="does not name the netlist"):
+    # a manifest that names only the netlist is not this synthesis: an input is missing
+    (root / "build" / "m1_synth.inputs").write_text(
+        json.dumps({"build/m1_netlist.v": manifest["build/m1_netlist.v"]}))
+    with pytest.raises(AssertionError, match="does not describe this synthesis"):
         m2_spec._m1_block_rams(root=root)
 
 

@@ -65,23 +65,33 @@ class Machine:
         self.image = image
         self.sim = Simulator(self.dut)
 
-    def run(self, steps):
+    def run(self, steps, back_to_back=False):
+        """Drive the script. With `back_to_back`, the first idle edge after completion is
+        the next transaction's idle cycle: `start` is asserted there, which is the earliest
+        the machine can be asked again."""
         out = []
+        prev_after = None
 
         async def bench(ctx):
+            nonlocal prev_after
             for step in steps:
-                # the edge before the command is issued: nothing may strobe here either
-                ctx.set(self.dut.start, 0)
                 ctx.set(self.dut.cmd, step["cmd"])
                 ctx.set(self.dut.a, step.get("a", 0))
                 ctx.set(self.dut.b, step.get("b", 0))
                 ctx.set(self.dut.din, step.get("din", 0))
-                if "q" in step:
-                    ctx.set(self.dut.q, step["q"])
-                if "obj" in step:
-                    ctx.set(self.dut.obj, step["obj"])
-                await ctx.tick()
-                idle = snapshot(ctx, self.dut)
+                if back_to_back and prev_after is not None:
+                    # the cycle after completion is this transaction's idle cycle: a design
+                    # that needs one more tick before it can accept a request fails here
+                    idle = prev_after
+                else:
+                    # the edge before the command is issued: nothing may strobe here either
+                    ctx.set(self.dut.start, 0)
+                    if "q" in step:
+                        ctx.set(self.dut.q, step["q"])
+                    if "obj" in step:
+                        ctx.set(self.dut.obj, step["obj"])
+                    await ctx.tick()
+                    idle = snapshot(ctx, self.dut)
                 # IDLE with the request already asserted, before the latch: a strobe
                 # gated by `start` would appear here and nowhere else, and the previous
                 # version sampled only with start low, which made it invisible
@@ -110,6 +120,7 @@ class Machine:
                 ctx.set(self.dut.start, 0)
                 await ctx.tick()
                 after = snapshot(ctx, self.dut)
+                prev_after = after
                 out.append({"idle": idle, "armed": armed, "exec_high": exec_high,
                             "edges": edges, "after": after})
 
@@ -183,6 +194,13 @@ def check_window(tag, txn, before, moves=()):
     assert strobes(txn["exec_high"]) == strobes(txn["edges"][0]), \
         (tag, "the strobe changed the moment the host dropped the request",
          strobes(txn["exec_high"]), strobes(txn["edges"][0]))
+    # and the bus is the same bus: the address and the write data on the request-high
+    # sample are the ones the command drives after the host has changed everything it drove
+    for name in REGIONS:
+        for key in ("r_addr", "w_addr", "w_data"):
+            assert txn["exec_high"][name][key] == txn["edges"][0][name][key], \
+                (tag, name, key, "changed when the host dropped the request",
+                 txn["exec_high"][name][key], txn["edges"][0][name][key])
     # the first edge after completion: done low again, nothing strobing. A completion that
     # holds done until the next request is issued cannot pass this
     assert txn["after"]["start"] == 0, (tag, "the sample after completion was taken armed")
@@ -190,8 +208,16 @@ def check_window(tag, txn, before, moves=()):
     assert strobes(txn["after"]) == set(), (tag, "a strobe after completion", strobes(txn["after"]))
     for field in ("q", "obj", "hp", "sp"):
         if field in moves:
-            for sample in [txn["idle"], txn["armed"], txn["edges"][0], txn["edges"][1]]:
+            # the value may change on the capture edge and nowhere else - not on the
+            # armed-EXEC sample, not on the first two edges, and it has to still be there
+            # on the edge after completion. A result that appears at DONE and is cleared
+            # on the next idle edge fails here
+            for sample in [txn["idle"], txn["armed"], txn["exec_high"], txn["edges"][0],
+                           txn["edges"][1]]:
                 assert sample[field] == before[field], (tag, field, "moved early")
+            assert txn["after"][field] == txn["edges"][2][field], \
+                (tag, field, "did not hold on the edge after completion",
+                 hex(txn["after"][field]), hex(txn["edges"][2][field]))
         else:
             assert held(samples, field, before[field]), \
                 (tag, field, [hex(x[field]) for x in samples])
@@ -250,6 +276,25 @@ def check_refusal(txn, code, before):
     assert idle["err"] == before["err"], (idle["err"], before["err"])
     assert [e["err"] for e in edges] == [0, code, code], [e["err"] for e in edges]
     check_window("refusal", txn, before)
+
+
+def check_predicate(txn, want_q, before, tag):
+    """A predicate: nothing strobes, the common window, and a value that is not the old one.
+
+    Used for every predicate row and for the NULL scrub between two readbacks. The scrubs
+    used to get their own three assertions and the predicate rows their own set; both now
+    go through the window every read and refusal goes through.
+    """
+    for sample in [txn["idle"], txn["armed"], txn["exec_high"], *txn["edges"], txn["after"]]:
+        assert strobes(sample) == set(), (tag, "a predicate strobed a region", strobes(sample))
+    assert [e["done"] for e in txn["edges"]] == [0, 0, 1], \
+        (tag, [e["done"] for e in txn["edges"]])
+    assert txn["idle"]["err"] == before["err"], (tag, txn["idle"]["err"], before["err"])
+    assert [e["err"] for e in txn["edges"]] == [0, 0, 0], (tag, [e["err"] for e in txn["edges"]])
+    check_window(tag, txn, before, moves=("q",))
+    assert before["q"] != want_q, (tag, "cannot tell a capture from no capture",
+                                   hex(before["q"]), hex(want_q))
+    assert txn["edges"][2]["q"] == want_q, (tag, hex(txn["edges"][2]["q"]), hex(want_q))
 
 
 def check_cons(txn, before, a, b):
@@ -311,7 +356,7 @@ def build(fx, spec):
 
 
 def run_fixture(fx, spec, codes):
-    """One row of the table, executed. Returns the ids credited and their evidence."""
+    """One row of the table, executed. Returns the id credited."""
     built, setup, word, other = build(fx, spec)
 
     # the sequence rows run the transactions their titles name; they are built before
@@ -326,122 +371,100 @@ def run_fixture(fx, spec, codes):
     if fx["id"] == "M2-F38":                    # a refusal first, then the success
         extra = [{"cmd": CDR, "a": O.integer(7)}]
     machine = Machine(built.image())
-    steps = list(setup)
-    # Read every row a CONS was supposed to build, on this DUT, before the fixture's own
-    # transactions: a list whose rows were never written would otherwise be compared as
-    # zeros, and a readback after a refusal would clear the error the next command has to
-    # recover from.
-    readbacks = []
-    scrubs = []
+
+    # One plan, and every check indexes it. The previous version rebuilt the order of the
+    # transactions in a second list (`list(setup) + list(extra)`) and indexed the output
+    # with that, while the readbacks and scrubs were inserted between the two: the two
+    # orders agreed only while no fixture needed both a readback and an extra step.
+    plan = [{"kind": "setup", "step": s} for s in setup]
     for i, row in enumerate(sorted(built.machine_rows)):
         if i:
             # scrub q between two readbacks, or a second read whose cell equals the first
-            # result cannot be told from a read that never happened. The scrub is a
-            # transaction too, and it is checked as one below: an unchecked stimulus is a
-            # precondition the checker assumes without establishing
-            scrubs.append(len(steps))
-            steps.append({"cmd": M1.CMD_NULL, "a": O.NIL})
-        readbacks.append((len(steps), row))
-        steps.append({"cmd": M1.CMD_READ_HEAP, "a": row})
-    # every CONS the setup runs is checked as a CONS, against the state it starts from, so
-    # a setup row that was written to the wrong address or with the wrong operands cannot
-    # pass as "the list was built"
-    steps += list(extra)
-    scored = len(steps)
-    steps.append({"cmd": dict(M1.M2.COMMANDS)[fx["command"]], "a": word, "b": other})
+            # result cannot be told from a read that never happened
+            plan.append({"kind": "scrub", "step": {"cmd": M1.CMD_NULL, "a": O.NIL}})
+        plan.append({"kind": "readback", "row": row,
+                     "step": {"cmd": M1.CMD_READ_HEAP, "a": row}})
+    for s in extra:
+        plan.append({"kind": "extra", "step": s})
+    plan.append({"kind": "scored",
+                 "step": {"cmd": dict(M1.M2.COMMANDS)[fx["command"]], "a": word, "b": other}})
     if fx["command"] == "CONS":
         # the payload is only visible by reading the row back, and a CONS that writes the
         # wrong 36 bits at the right address would otherwise pass: follow it with a
         # READ_HEAP on the row it just allocated
-        steps.append({"cmd": M1.CMD_READ_HEAP, "a": built.hp})
+        plan.append({"kind": "payload", "row": built.hp,
+                     "step": {"cmd": M1.CMD_READ_HEAP, "a": built.hp}})
     # the prime is set before the first transaction and never again, so a refusal is
     # measured against the result the previous command really left in q
-    steps[0].setdefault("q", PRIME_Q)
-    steps[0].setdefault("obj", PRIME_OBJ)
-    out = machine.run(steps)
-    credited = []
-    if out:
-        credited.append("setup")
+    plan[0]["step"].setdefault("q", PRIME_Q)
+    plan[0]["step"].setdefault("obj", PRIME_OBJ)
+    out = machine.run([entry["step"] for entry in plan])
+    assert len(out) == len(plan), (fx["id"], len(out), len(plan))
 
-    # the setup has to be checked before the fixture means anything: every CONS it runs is
-    # a CONS, checked against the state the previous step left
-    prior = {"hp": built.boot_hp, "sp": 0, "err": 0, "q": PRIME_Q, "obj": PRIME_OBJ}
-    for i, step in enumerate(list(setup) + list(extra)):
-        if step.get("cmd") == M1.CMD_CONS:
-            check_cons(out[i], prior, step["a"], step["b"])
-        prior = state_of(out[i]["edges"])
-    setup_edges = len(setup) + len(extra)
+    scored = next(i for i, e in enumerate(plan) if e["kind"] == "scored")
+    boot = {"hp": built.boot_hp, "sp": 0, "err": 0, "q": PRIME_Q, "obj": PRIME_OBJ}
+    before = [boot] + [state_of(out[i]["edges"]) for i in range(len(plan) - 1)]
+
+    for i, entry in enumerate(plan):
+        kind, step = entry["kind"], entry["step"]
+        if kind in ("setup", "extra") and step.get("cmd") == M1.CMD_CONS:
+            # every CONS is checked as a CONS, against the state the previous step left
+            check_cons(out[i], before[i], step["a"], step["b"])
+        elif kind == "scrub":
+            # NULL of NIL is T. Checked as the predicate it is, not just for its final q:
+            # the readback after it takes this transaction's ending state as its baseline
+            check_predicate(out[i], O.t(), before[i], f"{fx['id']} scrub {i}")
+        elif kind == "readback":
+            row = entry["row"]
+            check_addressed_read(out[i], "heap", row, O.make_cell(*built.rows[row]),
+                                 before[i], f"{fx['id']} row {row}")
+        elif kind == "payload":
+            check_addressed_read(out[i], "heap", entry["row"], O.make_cell(word, other),
+                                 before[i], f"{fx['id']} payload")
+
     if fx["id"] == "M2-F18":
         # the CAR that builds the row is a full read of that row, not just a final value
+        i = next(j for j, e in enumerate(plan) if e["kind"] == "extra")
         row = built.hp - 1
-        before_car = {"hp": built.boot_hp, "sp": 0, "err": 0, "q": PRIME_Q,
-                      "obj": PRIME_OBJ}
-        check_result(out[setup_edges - 1], "heap", row, built.rows[row][0], before_car)
+        check_result(out[i], "heap", row, built.rows[row][0], before[i])
     if fx["id"] == "M2-F19":
-        cons_txn, push_txn = out[0], out[1]
-        assert cons_txn["edges"][2]["err"] == 0, "the setup CONS failed"
-        assert cons_txn["edges"][2]["hp"] == built.hp + 1, "the setup CONS did not move hp"
-        assert strobes(cons_txn["edges"][0]) == {("heap", "w_en")}
-        assert push_txn["edges"][2]["err"] == 0, "the setup PUSH failed"
-        assert push_txn["edges"][2]["sp"] == 1, "the setup PUSH did not move sp"
-        assert strobes(push_txn["edges"][0]) == {("stack", "w_en")}
+        i = next(j for j, e in enumerate(plan)
+                 if e["kind"] == "extra" and e["step"]["cmd"] == M1.CMD_PUSH)
+        push = out[i]
+        assert push["edges"][2]["err"] == 0, "the setup PUSH failed"
+        assert push["edges"][2]["sp"] == 1, "the setup PUSH did not move sp"
+        assert strobes(push["edges"][0]) == {("stack", "w_en")}
     if fx["id"] == "M2-F38":
-        # the setup CDR is a refusal, so it is checked as one before it is used as context
-        cdr_at = scored - len(extra)         # the extras are the steps before the scored one
-        check_refusal(out[cdr_at], codes["invalid"],
-                      state_of(out[cdr_at - 1]["edges"]))
-        # the transaction immediately before the scored one is the refused CDR
-        assert str(steps[scored - 1].get("cmd")) == str(CDR), steps[scored - 1]
-        assert out[scored - 1]["edges"][2]["err"] == codes["invalid"], \
-            "the refusal did not refuse"
-        # and the scored CAR starts from that error: recovery is what this fixture is for
+        # the setup CDR is a refusal, checked as one, and the next plan entry is the scored
+        # CAR: the index comes from the plan, not from a count of steps that forgot the
+        # readbacks
+        i = next(j for j, e in enumerate(plan) if e["kind"] == "extra")
+        assert str(plan[i]["step"].get("cmd")) == str(CDR), plan[i]
+        assert plan[i + 1]["kind"] == "scored", plan[i + 1]
+        check_refusal(out[i], codes["invalid"], before[i])
         car = out[scored]
         assert car["idle"]["err"] == codes["invalid"], \
             ("F38: the scored CAR does not start from the refusal", car["idle"]["err"])
         assert car["armed"]["err"] == codes["invalid"], \
             ("F38: the armed sample lost the error", car["armed"]["err"])
-    for index in scrubs:
-        # NULL of NIL is T, and a scrub that did not do that did not separate the readbacks
-        scrub = out[index]
-        assert [e["done"] for e in scrub["edges"]] == [0, 0, 1], (fx["id"], "scrub done")
-        assert [e["err"] for e in scrub["edges"]] == [0, 0, 0], (fx["id"], "scrub err")
-        assert all(strobes(s) == set() for s in
-                   [scrub["idle"], scrub["armed"], scrub["exec_high"],
-                    *scrub["edges"], scrub["after"]]), (fx["id"], "a scrub strobed")
-        assert scrub["edges"][2]["q"] == O.t(), (fx["id"], "the scrub left the wrong q")
-    for index, row in readbacks:
-        prior = out[index - 1]["edges"][2] if index else {"q": PRIME_Q}
-        check_addressed_read(out[index], "heap", row, O.make_cell(*built.rows[row]),
-                             {"hp": prior["hp"], "sp": prior["sp"], "err": 0,
-                              "q": prior["q"], "obj": prior["obj"]},
-                             f"{fx['id']} row {row}")
     if fx["id"] == "M2-F43":
         # distinct pointers, both reading the same packed cell
         rows = [O.index_of(word), O.index_of(other)]
         assert rows[0] != rows[1], "the two lists must be separate pairs"
-        got = [out[i]["edges"][2]["q"] for i, r in readbacks if r in rows]
+        got = [out[i]["edges"][2]["q"] for i, e in enumerate(plan)
+               if e["kind"] == "readback" and e["row"] in rows]
         assert len(got) == 2 and got[0] == got[1], (fx["id"], [hex(g) for g in got])
 
     txn = out[scored]
-    # the state before the scored command: the transaction just before it, or the state
-    # the image boots with when the command is the first thing the machine does
-    if scored:
-        before = state_of(out[scored - 1]["edges"])
-    else:
-        before = {"hp": built.boot_hp, "sp": 0, "err": 0, "q": PRIME_Q,
-                  "obj": PRIME_OBJ}
+    before = before[scored]
 
     if fx["command"] == "CONS":
         check_cons(txn, before, word, other)
-        want = O.make_cell(word, other)
-        after = state_of(txn["edges"])
-        check_addressed_read(out[scored + 1], "heap", built.hp, want, after,
-                             f"{fx['id']} payload")
         return fx["id"]
 
     if fx["command"] in ("ATOM", "EQ", "NULL", "CHECK"):
         # a predicate has no action table: its answer comes from the classifier's own
-        # helpers, and it still goes through the same transaction check
+        # helpers, and it goes through the same predicate check as the scrubs
         if fx["command"] == "ATOM":
             want = O.t() if not O.is_cons(word) else O.nil()
         elif fx["command"] == "NULL":
@@ -450,18 +473,7 @@ def run_fixture(fx, spec, codes):
             want = O.t() if O.eq(word, other) else O.nil()
         else:
             raise AssertionError(f"{fx['id']}: CHECK has no expectation model")
-        idle, edges = txn["idle"], txn["edges"]
-        assert strobes(idle) == set() and strobes(txn["armed"]) == set() and \
-            all(strobes(e) == set() for e in edges), \
-            (fx["id"], "a predicate strobed a region")
-        assert [e["done"] for e in edges] == [0, 0, 1], fx["id"]
-        assert idle["err"] == before["err"] and [e["err"] for e in edges] == [0, 0, 0], \
-            (fx["id"], [e["err"] for e in edges])
-        assert edges[0]["q"] == before["q"] and edges[1]["q"] == before["q"], fx["id"]
-        assert edges[2]["q"] == want, (fx["id"], hex(edges[2]["q"]), hex(want))
-        assert held([idle, txn["armed"], *edges], "obj", before["obj"]), fx["id"]
-        assert held([idle, txn["armed"], *edges], "hp", before["hp"]), fx["id"]
-        assert held([idle, txn["armed"], *edges], "sp", before["sp"]), fx["id"]
+        check_predicate(txn, want, before, fx["id"])
         return fx["id"]
 
     cls = F.classify_with_hp(spec, word, before["hp"])

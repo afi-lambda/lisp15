@@ -19,8 +19,11 @@ through one script and compares every sample; the independent Verilator bench in
 So the honest reading of a match is: normalised emitted M1 Verilog matched the pinned commit
 for this wrapper.
 
-    .venv/bin/python tools/check_m1_frozen.py            # against origin/main
-    .venv/bin/python tools/check_m1_frozen.py --ref main
+    .venv/bin/python tools/check_m1_frozen.py            # against the pinned commit
+    .venv/bin/python tools/check_m1_frozen.py --ref <sha>
+
+The default baseline is a commit, not a branch: `origin/main` moves, and a comparison
+whose reference moves is not reproducible.
 """
 
 import argparse
@@ -69,7 +72,8 @@ def structure(text):
 
 def main(argv):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ref", default="origin/main")
+    # a commit, not a branch: origin/main moves and the comparison would move with it
+    ap.add_argument("--ref", default="25b2c6f")
     ap.add_argument("--keep", action="store_true", help="keep the two netlists for a diff")
     args = ap.parse_args(argv)
 

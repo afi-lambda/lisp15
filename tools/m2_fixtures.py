@@ -62,8 +62,10 @@ class Built:
         self.made_records = {}
         # one recipe, one build: building the same operand dict twice allocates the row
         # its pointer names a second time, so the validator and the runner would be
-        # looking at different rows while both claiming to model the fixture
-        self._built = set()
+        # looking at different rows while both claiming to model the fixture. The list
+        # keeps the dictionaries, not their ids: an id is reused as soon as a temporary
+        # dict is freed, and a bare id would then refuse an unrelated recipe
+        self._built = []
         self.names = {name: i for i, name in enumerate(self.img.symbols)}
 
     def symbol(self, name):
@@ -95,9 +97,9 @@ class Built:
     def operand(self, spec, bound=None):
         if spec.get("kind") == "same_as" or "same_as" in spec:
             return bound
-        assert id(spec) not in self._built, \
+        assert not any(spec is s for s in self._built), \
             ("this operand recipe was built twice, which allocates its row twice", spec)
-        self._built.add(id(spec))
+        self._built.append(spec)
         O = self.O
         kind = spec["kind"]
         if kind == "symbol":
@@ -282,6 +284,11 @@ def check(spec, table):
                 raise AssertionError(f"{f['id']}: CHECK has no expectation model")
             assert want["verdict"] == "result" and want["err"] == 0, f["id"]
             assert want["reads"] == [], f["id"]
+            # the fields a predicate does not use still have to say "nothing": they were
+            # ignored here, so a table claiming a stack write on an EQ row passed
+            assert want["writes"] == [], f["id"]
+            assert want["obj"] == "unchanged", f["id"]
+            assert want["hp"] == "unchanged" and want["sp"] == "unchanged", f["id"]
             assert int(want["q_word"], 16) == expected, (f["id"], want["q_word"], hex(expected))
             results[f["id"]] = None
             continue
@@ -442,10 +449,12 @@ command really left in `q`, not the prime, and the harness compares it with that
 predecessor. Without
 that, "q is preserved" is vacuous: a refusal that zeroes `q` passes whenever the reset
 value is also zero, and a state comparison before and after cannot see a write of the
-old value. The same rule covers setup: rows and records a fixture pokes are read back
-through the harness and compared with this validator's values before the command is
-scored, so a CONS that swaps car and cdr cannot pass alongside CAR and CDR that swap
-them back.
+old value. The same rule covers setup, and only the rows it covers: every row the
+model expects a CONS to create is read back through the harness and compared with this
+validator's value before the command is scored, so a CONS that writes the wrong address
+or payload cannot pass. A `made_row`/`made_record` recipe is a preloaded row or record
+in the image, not a write: the fixture's own command reads it, and that read is what
+the expectation checks. They are not independently read back first.
 
 ## The table
 

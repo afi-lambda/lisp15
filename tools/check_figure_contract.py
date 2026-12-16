@@ -101,7 +101,10 @@ def main():
           f"{'capture':<26} {'error':<18} tested by")
     print("-" * 128)
     for code, const in commands():
-        name = const[4:]
+        # M1_COMMANDS names have no CMD_ prefix; slicing four characters off turned NOP
+        # into an empty string and READ_HEAP into "_HEAP" while the gate still said
+        # "complete"
+        name = const
         if code not in COMMANDS:
             problems.append(f"command {name} ({code}) has no row in this table")
             continue

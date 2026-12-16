@@ -104,23 +104,30 @@ def test_m2_with_the_top_command_bit_clear_is_m1():
     the machine, which is the part that check cannot see: a legacy opcode that only breaks
     when the wider port is in the tree would pass that comparison and fail this one.
     """
+    # sixteen codes, three operand contexts each - a live cons, a malformed word, a live
+    # symbol - then a PUSH with a nonzero payload and a READ_STACK, then readbacks of the
+    # rows the CONSes wrote and of the stack row the PUSH wrote. All in one script, on the
+    # same two machines: the earlier version built two fresh machines for the readbacks and
+    # read rows those transactions had never written.
     contexts = [(0x10001, O.NIL), (0x1F0CF, O.NIL), (0x20008, O.NIL)]
     script = [{"cmd": cmd, "a": a, "b": b, "q": R.PRIME_Q, "obj": R.PRIME_OBJ}
               for cmd in range(16) for a, b in contexts]
+    script.append({"cmd": M1.CMD_PUSH, "din": 0x123456789})
+    script.append({"cmd": M1.CMD_READ_STACK, "a": 0})
+    script += [{"cmd": M1.CMD_READ_HEAP, "a": r} for r in
+               (0, 1, 2, 100, 205, 206, 207, 208, 209, 210)]
 
     m1 = R.Machine(boot.build_boot(), cls=M1.M1).run(script)
     m2 = R.Machine(boot.build_boot(), cls=M1.M2).run(script)
     assert len(m1) == len(m2) == len(script)
     for i, (left, right) in enumerate(zip(m1, m2)):
         assert left == right, f"transaction {i} (cmd {script[i]['cmd']}) differs"
-
-    # and the memory the script wrote reads back the same through the command port
-    img = boot.build_boot()
+    # the script really moved the pointers and the payload readback is a written value
     hp_after = m2[-1]["edges"][2]["hp"]
-    readback = [{"cmd": M1.CMD_READ_HEAP, "a": r, "q": R.PRIME_Q} for r in range(hp_after)]
-    left = R.Machine(img, cls=M1.M1).run(readback)
-    right = R.Machine(img, cls=M1.M2).run(readback)
-    assert left == right, "the heap reads back differently on the two machines"
+    assert hp_after > boot.build_boot().hp, "the script allocated no heap row"
+    assert m2[48]["edges"][2]["sp"] == 1, "the PUSH did not move the stack pointer"
+    stack = m2[49]["edges"][2]["q"]
+    assert stack == 0x123456789, ("the stack payload was not read back", hex(stack))
 
 
 # -- the runner against machines that are wrong in the three ways the review named ---------
@@ -253,3 +260,46 @@ def test_the_runner_rejects_completion_held_until_the_next_request(tmp_path):
     bad = R.Machine(boot.build_boot(), cls=mod.M2).run([step])[0]
     with pytest.raises(AssertionError):
         R.check_result(bad, "heap", row, want, before)
+
+
+def test_a_command_issued_on_the_first_idle_edge_is_accepted():
+    """M2-04 - the earliest reissue: start asserted on the edge after completion
+    Claims: with the next request asserted in the first idle cycle after done, the command latches on the following edge, strobes once, captures its value and leaves done low on the armed sample
+    """
+    img = boot.build_boot()
+    steps = [{"cmd": M1.CMD_READ_HEAP, "a": 0, "q": R.PRIME_Q, "obj": R.PRIME_OBJ},
+             {"cmd": M1.CMD_READ_HEAP, "a": 1}]
+    out = R.Machine(img, cls=M1.M2).run(steps, back_to_back=True)
+    assert out[1]["idle"]["start"] == 0
+    assert out[1]["idle"]["done"] == 0, "done was still high in the first idle cycle"
+    before0 = {"hp": img.hp, "sp": 0, "err": 0, "q": R.PRIME_Q, "obj": R.PRIME_OBJ}
+    R.check_result(out[0], "heap", 0, img.heap[0], before0)
+    R.check_result(out[1], "heap", 1, img.heap[1], R.state_of(out[0]["edges"]))
+
+
+def test_the_addressed_read_checker_bites():
+    """M2-04 - the readback checker itself rejects a late strobe, a no-op capture and a cleared result
+    Claims: a second heap read on a later edge, an expectation equal to the value already in q, and a q that changes back on the edge after completion each make check_addressed_read fail
+    """
+    import copy
+
+    import pytest
+
+    img = boot.build_boot()
+    before = {"hp": img.hp, "sp": 0, "err": 0, "q": R.PRIME_Q, "obj": R.PRIME_OBJ}
+    good = R.Machine(img, cls=M1.M2).run(
+        [{"cmd": M1.CMD_READ_HEAP, "a": 0, "q": R.PRIME_Q, "obj": R.PRIME_OBJ}])[0]
+    R.check_addressed_read(good, "heap", 0, img.heap[0], before, "good")
+
+    late = copy.deepcopy(good)
+    late["edges"][1]["heap"]["r_en"] = 1
+    with pytest.raises(AssertionError, match="a strobe after the read"):
+        R.check_addressed_read(late, "heap", 0, img.heap[0], before, "late")
+
+    with pytest.raises(AssertionError, match="cannot tell a capture"):
+        R.check_addressed_read(good, "heap", 0, R.PRIME_Q, before, "noop")
+
+    cleared = copy.deepcopy(good)
+    cleared["after"]["q"] = before["q"]
+    with pytest.raises(AssertionError, match="did not hold"):
+        R.check_addressed_read(cleared, "heap", 0, img.heap[0], before, "cleared")

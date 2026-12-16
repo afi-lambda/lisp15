@@ -77,16 +77,19 @@ def main():
     # the log records the tool and the settings that produced it, not just the output: a
     # version and a command are not recoverable from a table of cell counts
     out = f"# cmd: yosys -p {SCRIPT}\n# yosys: {version}\n" + r.stdout + r.stderr
-    cells, in_stat = {}, False
-    for line in out.splitlines():
-        if "=== top ===" in line:
-            in_stat = True
-        elif in_stat and "Number of cells" in line:
-            in_stat = "cells"
-        elif in_stat == "cells" and line.strip() and ":" not in line and line.startswith("    "):
-            parts = line.split()
-            if len(parts) == 2:
-                cells[parts[0]] = int(parts[1])
+    import re
+    # the final `=== top ===` block only, bounded at the next heading: an earlier version
+    # kept parsing to the end of the log and would have taken any later section's numbers
+    marker = out.rfind("=== top ===")
+    section = out[marker:] if marker >= 0 else ""
+    nxt = re.search(r"^=== .* ===\s*$", section[len("=== top ==="):], re.M)
+    if nxt:
+        section = section[:len("=== top ===") + nxt.start()]
+    cells = {}
+    for line in section.splitlines():
+        hit = re.match(r"^\s+(\S+)\s+(\d+)\s*$", line)
+        if hit and hit.group(1) != "Number":
+            cells[hit.group(1)] = int(hit.group(2))
     for name in ("DP16KD", "PDPW16KD", "LUT4", "TRELLIS_FF", "CCU2C", "PFUMX", "L6MUX21"):
         if name in cells:
             print(f"{name:12s} {cells[name]}")

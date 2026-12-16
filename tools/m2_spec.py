@@ -11,10 +11,12 @@ Three kinds of claim live in docs/m2/m2-spec.json:
   decision    a choice whose alternative is real. It carries `revisit_at`.
 
 The classifier is data, not prose: ordered rules over the 18-bit word, first match
-wins. This module enumerates all 262144 words through them, requires total and
-disjoint coverage, and compares the result with `objects.check` and
-`objects.is_live` word by word. A table that disagrees with the machine in one cell
-is caught here rather than on the page.
+wins. This module enumerates all 262144 words through the ordered list at the boot
+state and requires each word to get exactly one class, then compares the well-formed and
+live buckets with `objects.check` and `objects.is_live` word by word. It does not prove
+the raw rules disjoint: a malformed cons whose low row bits are below `hp` satisfies the
+malformed-cons rule and the raw live-cons rule both, and lands in `invalid` because the
+malformed rule is tried first.
 
     .venv/bin/python tools/m2_spec.py --check
 """
@@ -336,18 +338,43 @@ def check_derived(spec):
     return True
 
 
+def _stat_block(text):
+    """The cell table of the final `=== top ===` statistics block, bounded at its end.
+
+    Yosys prints several `=== ... ===` sections; the previous reader scanned from the last
+    `=== top ===` to the end of the file and would take any later section's numbers as
+    part of it. This returns the block up to the next heading and the parsed counts.
+    """
+    import re
+    marker = text.rfind("=== top ===")
+    assert marker >= 0, "no === top === section in the synthesis log"
+    section = text[marker:]
+    nxt = re.search(r"^=== .* ===\s*$", section[len("=== top ==="):], re.M)
+    if nxt:
+        section = section[:len("=== top ===") + nxt.start()]
+    m = re.search(r"Number of cells:\s*(\d+)", section)
+    cells = {}
+    for line in section.splitlines():
+        hit = re.match(r"^\s+(\S+)\s+(\d+)\s*$", line)
+        if hit and not line.strip().startswith("Number"):
+            cells[hit.group(1)] = int(hit.group(2))
+    assert cells, "the final statistics block has no cell table"
+    return {"cells": int(m.group(1)) if m else None, "kinds": cells}
+
+
 def _m2_block_rams(root=None):
     """Block RAMs counted from M2's synthesis log, and the log has to be the one built.
 
-    The count is read from the final statistics block yosys printed, and compared with the
-    same count the manifest recorded: a log swapped for another with the same total is
-    refused, because the manifest names the log's digest and the tool and script that
-    produced it.
+    The count is read from the bounded final statistics block, and every statistic the
+    manifest recorded - the cell total, DP16KD and PDPW16KD - is compared with it; the log's
+    header has to name the exact script and yosys version the manifest records, and the
+    manifest has to name the log, the Amaranth output it was built from and every source.
     """
     import glob
     import hashlib
     import json
-    import re
+    import os as _os
+    import sys as _sys
     root = root or os.path.join(HERE, "..")
     path = os.path.join(root, "build", "m2_synth.log")
     inputs = os.path.join(root, "build", "m2_synth.inputs")
@@ -359,10 +386,13 @@ def _m2_block_rams(root=None):
     files, tool, stat = record["files"], record["tool"], record["stat"]
     for rel, digest in files.items():
         full = os.path.join(root, rel)
+        assert os.path.exists(full), (rel, "is in the manifest and not in the tree")
         now = hashlib.sha256(open(full, "rb").read()).hexdigest()
         assert now == digest, f"{rel} changed since build/m2_synth.log was written"
     assert "build/m2_synth.log" in files, \
         "the manifest does not name the log the statistics come from"
+    assert "build/m2.v" in files, \
+        "the manifest does not name the Amaranth output the synthesis read"
     current = sorted(os.path.relpath(p, root)
                      for p in glob.glob(os.path.join(root, "src/lisp15/*.py")))
     current += ["tools/synth_m2.py", "tools/synth_m1.py"]
@@ -370,20 +400,25 @@ def _m2_block_rams(root=None):
     assert set(current) == sources_recorded, \
         ("the file set changed since that synthesis",
          sorted(set(current) ^ sources_recorded))
+    if _os.path.dirname(__file__) not in _sys.path:
+        _sys.path.insert(0, _os.path.dirname(__file__))
+    import synth_m2
+    assert tool.get("script") == synth_m2.SCRIPT, \
+        ("the manifest's script is not the producer's", tool.get("script"), synth_m2.SCRIPT)
     text = open(path).read()
     header = text.splitlines()[:2]
-    assert header and header[0] == f"# cmd: yosys -p {tool['script']}", \
-        ("the log does not record the command the manifest names", header[:1], tool["script"])
-    assert "synth_ecp5 -top top" in tool["script"], tool["script"]
+    assert header and header[0] == f"# cmd: yosys -p {synth_m2.SCRIPT}", \
+        ("the log does not record the command the manifest names", header[:1])
     assert header[1] == f"# yosys: {tool['yosys']}" and tool["yosys"], \
         ("the log does not record the tool version the manifest names", header[1:2])
-    tail = text[text.rfind("=== top ==="):]
-    found = [int(m) for m in re.findall(r"^\s+(?:DP16KD|PDPW16KD)\s+(\d+)\s*$", tail, re.M)]
-    assert found, "no block RAM count in the synthesis log"
-    total = sum(found)
-    assert total == stat["DP16KD"] + stat["PDPW16KD"], \
-        ("the log and the manifest disagree on the block RAM count", total, stat)
-    return total
+    block = _stat_block(text)
+    assert block["cells"] == stat.get("cells"), \
+        ("the log's cell total and the manifest's disagree", block["cells"], stat.get("cells"))
+    for kind in ("DP16KD", "PDPW16KD"):
+        assert block["kinds"].get(kind, 0) == stat.get(kind), \
+            ("the log and the manifest disagree on", kind, block["kinds"].get(kind, 0),
+             stat.get(kind))
+    return block["kinds"].get("DP16KD", 0) + block["kinds"].get("PDPW16KD", 0)
 
 
 def _fixtures():
@@ -414,28 +449,29 @@ def _m1_block_rams():
 
 
 def _m1_block_rams(root=None):
-    """Block RAM instances in the M1 mapped netlist, which must be the netlist that built.
+    """Block RAM instances in the M1 mapped netlist, bound by the exact-set manifest check.
 
-    Counted structurally - one line per instantiated primitive - rather than by counting a
-    substring: the name also appears in cell type strings and can appear in a comment, and
-    a count that takes those with it is not a count of instances.
+    The manifest is verified by `figures_model.verify_provenance`: every repository input
+    the synthesis depended on, plus the netlist itself, present and matching, and nothing
+    else. Then the instances are counted structurally - one line per instantiated primitive
+    - rather than by counting a substring, which also sees a name in a comment or a type
+    string.
     """
-    import hashlib
-    import json
+    import os as _os
     import re
+    import sys as _sys
     root = root or os.path.join(HERE, "..")
+    if _os.path.dirname(__file__) not in _sys.path:
+        _sys.path.insert(0, _os.path.dirname(__file__))
+    import figures_model
+    netlist = os.path.join(root, "build", "m1_netlist.v")
     manifest = os.path.join(root, "build", "m1_synth.inputs")
     if not os.path.exists(manifest):
         raise AssertionError("run tools/synth_m1.py: its input digests are missing")
-    recorded = json.load(open(manifest))
-    netlist = "build/m1_netlist.v"
-    assert netlist in recorded, \
-        "the manifest does not name the netlist it would be counting"
-    for rel, digest in recorded.items():
-        full = os.path.join(root, rel)
-        now = hashlib.sha256(open(full, "rb").read()).hexdigest()
-        assert now == digest, f"{rel} changed since build/m1_netlist.v was written"
-    with open(os.path.join(root, netlist)) as f:
+    # the exact set, not just a digest of whatever the manifest happens to name: a
+    # netlist-only manifest used to be accepted here
+    figures_model.verify_provenance(path=netlist, root=root, manifest=manifest)
+    with open(netlist) as f:
         text = f.read()
     return len(re.findall(r"^\s+(?:DP16KD|PDPW16KD)\s+#\(", text, re.M))
 

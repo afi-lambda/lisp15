@@ -109,10 +109,12 @@ panel instead of letting a reader discover it.
 
 Version 0.1 claimed CHECK, ATOM, NULL and EQ answer in one edge and CAR and CDR
 would be two edges deeper. That was false, and the review round said so three
-times. M2-09 now records what a simulation of all seven command shapes shows: the
-operand is latched entering EXEC, the strobes live during EXEC, `err` is latched
-leaving EXEC, and `done` rises leaving DONE — for every command, CHECK included.
-There is no class of command that finishes in one edge.
+times. M2-09 records what simulation measures: eight named M1 probes, one per command
+shape, each reporting the edge on which `done` first rises and the edge on which `err`
+is first observed — three for every shape, CHECK included, and no command that finishes
+in one edge. The rest of the description — operand latched entering EXEC, strobes during
+EXEC, `err` latched leaving EXEC — is read from the shared FSM in `src/lisp15/m1.py`; the
+probe does not measure those.
 
 What differs is the source of the DONE capture: a region's output for a read, the
 operand latch for the four predicates. One clock of memory latency is absorbed
@@ -186,8 +188,9 @@ built" and start saying what it measured.
 
 **Status now.** `status` is `implemented-in-simulation`. The two commands exist as
 `lisp15.m1.M2`, and `tools/m2_run.py` runs all 51 fixtures on the machine — the tests call
-that runner, and the panel calls it before it is allowed to say "simulated". M2 synthesises to 567 LUT4 / 269 FF / 14 DP16KD, so the two commands cost 21 LUTs, one
-register for the widened port, and no new block RAM. The validator asserts the block-RAM
+that runner, and the panel calls it before it is allowed to say "simulated". M2 synthesises to 567 LUT4 / 269 FF / 14 DP16KD against M1's 546 LUT4 / 268 FF, so the
+two commands cost 21 LUTs and one more register — which register that is has not been
+attributed — and no new block RAM. The validator asserts the block-RAM
 counts and their delta: 14 read structurally from the M1 mapped netlist and 14 from the
 final statistics of the M2 synthesis log, each bound to its manifest's digests, with the
 log's recorded tool and script checked against the manifest. The LUT4 and FF numbers are
@@ -195,9 +198,12 @@ results of those two cited runs as their logs report them; the validator does no
 the 21/1 delta.
 
 "Frozen" is checked rather than claimed. Equal resource totals are not evidence that two
-netlists are the same, so `tools/check_m1_frozen.py` emits M1 from `origin/main` and from
+netlists are the same, so `tools/check_m1_frozen.py` emits M1 from a pinned commit
+(`25b2c6f`, the last commit on `main` before M2's work; a branch would move) and from
 this tree, strips Amaranth's source-location annotations - the only difference, because
-`m1.py` grew - and compares the result line for line: 7588 structural lines on both
-sides, zero differences. Nothing has run on a board: there is no M2 bitstream and no host
+`m1.py` grew - and compares the result line for line: 7609 structural lines on both
+sides, zero differences. That is a statement about the emitted Verilog for the default
+wrapper, not about behaviour of the legacy opcodes on the widened port; the differential
+test and the Verilator bench are what cover that. Nothing has run on a board: there is no M2 bitstream and no host
 channel, so the panel says so, and `status_note` records it. The commitments stay
 commitments for the hardware question — latency and area on the die are still unmeasured.
