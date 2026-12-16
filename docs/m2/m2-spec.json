@@ -1,10 +1,10 @@
 {
   "milestone": "M2",
   "title": "Elementary operations - CAR, CDR, and the operand-driven dispatch",
-  "version": "0.2",
-  "date": "2026-12-14",
-  "status": "implemented-in-simulation",
-  "status_note": "The two commands exist as lisp15.m1.M2 with 47 fixtures run against them in simulation, and the M1 netlist is unchanged at 546 LUT4 / 268 FF / 1004 cells. Nothing has been on a board: no M2 bitstream, no host channel, so latency and placement are unmeasured. Claims marked simulated are checked in simulation only; the commitments that remain are the hardware ones.",
+  "version": "0.3",
+  "date": "2026-12-16",
+  "status": "implemented",
+  "status_note": "The two commands exist as lisp15.m1.M2 with 51 fixtures run against them in simulation, and the M1 netlist is unchanged at 546 LUT4 / 268 FF / 1004 cells. The machine also ran on the Colorlight 5A-75B in a recorded board smoke test over a framed serial channel (docs/m2/M2-HARDWARE.md): 24/24 checks from an SRAM-loaded bitstream (build/m2_board.bit), covering 14 of the 18 machine codes, both negative controls and the readback of heap row 0, symbol record 1 and names 1 and 22 from the block RAM; the run's manifest and verdict are retained in docs/m2/. Not done: the M10 interactive terminal (reader, evaluator, printer) and flash persistence; claims marked simulated are checked in simulation only.",
   "notes": [
     "kind=derived: a fact about M1. tools/m2_spec.py asserts it against src/lisp15/ and fails on drift.",
     "kind=commitment: an M2 requirement that becomes checkable when M2 RTL exists. It carries checked_by, the test that will prove it, and it blocks any 'observed' marking until that test runs.",

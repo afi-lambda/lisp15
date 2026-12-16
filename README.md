@@ -3,7 +3,8 @@
 Target: Colorlight 5A-75B, Lattice ECP5 LFE5U-25F, Amaranth 0.5.8.
 
 Status: M0 v1.2 and its 18-bit revision M0-R2 accepted; M1 re-encoded at 18 bits,
-simulated and accepted at Level 2. No evaluator yet.
+simulated and accepted at Level 2. M2 (CAR, CDR) implemented in simulation and run on
+the 5A-75B over its serial channel (`docs/m2/M2-HARDWARE.md`). No evaluator yet.
 
 Documents
 
@@ -16,6 +17,8 @@ Documents
 - `docs/m1/READING-M1.md`, how to read `m1.py` alongside the figures
 - `docs/m2/M2-SPEC.md`, the M2 claims, with `docs/m2/m2-spec.json` as their
   machine-readable twin and `tools/m2_spec.py --check` as the validator
+- `docs/m2/M2-HARDWARE.md`, the M2 board channel: pins, framed protocol, gates, and the
+  board run
 - `docs/TDD.md`, the test-first rule for M2 onward
 - `docs/arch/`, generated figures, their contract, how to regenerate them
 - `docs/review/` review transcripts, notes, acceptance hashes
@@ -26,12 +29,15 @@ Code
     src/lisp15/boot.py      boot image: 26 symbols, 207 rows, image checksum
     src/lisp15/mem.py       synchronous memory region, 1R 1W, latency 1
     src/lisp15/m1.py        M1 machine: heap, stack, symbols, names, harness port
+    src/lisp15/uart.py      8N1 UART, synchronised receive, armed on idle
+    src/lisp15/wire.py      the board's frame constants and pure builders/parsers
+    src/lisp15/board.py     M2Bench, M2Board (pins), EchoTop
 
 Tests
 
     pytest -q
 
-83 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
+91 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
 runs before every other M1 fixture. From M2 the tests are written first; see
 `docs/TDD.md`.
 
@@ -57,6 +63,22 @@ netlist with the pinned commit once Amaranth's source annotations are stripped.
 Those are results of one synthesis run, not claims about how a region is
 implemented: a primitive count says how many blocks a region maps to and nothing
 about the logic between them, which is why the M10 readback gate exists.
+
+Hardware (M2 on the 5A-75B)
+
+    .venv/bin/python tools/synth_board.py --top board      # build/m2_board.bit + manifest
+    .venv/bin/python tools/synth_board.py --top echo       # build/m2_echo.bit (wire probe)
+    openFPGALoader -b colorlight --cable-index 1 --freq 100000 build/m2_board.bit
+    .venv/bin/python tools/m2_hw.py --plan                 # model only, no port
+    .venv/bin/python tools/m2_hw.py --sim                  # byte bench, no hardware
+    .venv/bin/python tools/m2_hw.py --port /dev/ttyUSB1 --bitstream build/m2_board.bit --program
+    sh tools/gate_echo.sh --selftest                       # bit-banged Verilog echo test
+
+`--program` runs `openFPGALoader -b colorlight --cable-index 1 --freq 100000` on the
+hashed bitstream and then opens the port; `--cable-index 1` selects the Colorlight's
+FTDI when the Tang Nano's debugger is also on the hub. The pins are
+`tools/colorlight_5a_75b.lpf` (P6 clk, P11 tx, M13 rx) and the build refuses a constraint
+file that omits a port. See `docs/m2/M2-HARDWARE.md`.
 
 Figures
 
@@ -90,7 +112,8 @@ the same write path passes, so a kill cannot be the round-trip; a mutation that
 changes nothing is reported as such, not as a kill. It is a floor, not a proof.
 
 The eighth figure is the M2 dispatch panel: it takes its head-line from the spec's
-own `status`, so it says on its face that M2 is simulated and not on a board.
+own `status`, so it says on its face that M2 is implemented and its board smoke test is
+recorded (`docs/m2/M2-HARDWARE.md`).
 
 The numbers, words and verdicts in them come from `tools/figures_model.py`, which
 asserts them against the module, the boot image and the mapped netlist before

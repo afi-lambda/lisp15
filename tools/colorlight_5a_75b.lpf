@@ -1,0 +1,23 @@
+# Colorlight 5A-75B on this bench: the three pins the design drives, and none guessed.
+#
+# clk       P6    25 MHz system oscillator
+# uart_tx   P11   MEASURED on this board (dg-nova, 2026-11-26/27): the host receives
+#                 every byte the FPGA sends here; 898 words loaded and read back at
+#                 115200 in a framed session
+# uart_rx   M13   MEASURED: the host's transmit line reaches this ball; PULLMODE=UP
+#                 keeps an undriven line at idle high
+#
+# nextpnr is run WITHOUT --lpf-allow-unconstrained for these builds: an unplaced pin is
+# a build failure, not a warning, because on the board an unplaced pin is a signal that
+# exists in the netlist and nowhere else -- a bitstream that configures, runs and is deaf.
+
+LOCATE COMP "clk" SITE "P6";
+IOBUF PORT "clk" IO_TYPE=LVCMOS33;
+
+LOCATE COMP "uart_tx" SITE "P11";
+IOBUF PORT "uart_tx" IO_TYPE=LVCMOS33;
+
+LOCATE COMP "uart_rx" SITE "M13";
+IOBUF PORT "uart_rx" IO_TYPE=LVCMOS33 PULLMODE=UP;
+
+FREQUENCY NET "clk" 25.0 MHz;

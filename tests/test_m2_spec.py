@@ -138,9 +138,9 @@ def test_m2_panel_prints_the_classifier():
         assert cls in text, cls
         assert f"{n:,}" in text, (cls, n)
     assert f"{sum(counts.values()):,}" in text
-    banner = ("M2 \u2014 built in simulation, not on the board"
-              if spec["status"].startswith("implemented")
-              else "M2 \u2014 specified, not built")
+    banner = {"implemented": "M2 \u2014 built in simulation; board smoke test recorded",
+              "implemented-in-simulation": "M2 \u2014 built in simulation, not on the board",
+              }.get(spec["status"], "M2 \u2014 specified, not built")
     assert banner in text
     assert "symbol 0, same cell as above" in text
     assert f"err = {m2_spec.err_codes(spec)['invalid']}" in text
