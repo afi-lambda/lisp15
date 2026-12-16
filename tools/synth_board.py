@@ -123,19 +123,45 @@ def parse_report(text):
     return report
 
 
+#: the routed names nextpnr-ecp5 reports for the board's clock net (the global buffer
+#: output; `clk` is the net before the buffer when no global is inserted)
+SUPPORTED_CLK_NETS = ("$glbnet$clk$TRELLIS_IO_IN", "clk")
+
+
+def is_board_clock(name):
+    """True only for a supported routed name of the board's clk net (exact names)."""
+    return name in SUPPORTED_CLK_NETS
+
+
+def achieved_mhz(entry):
+    """The achieved frequency as a finite positive number, or None."""
+    import math
+    try:
+        value = float(entry.get("achieved_mhz"))
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(value) or value <= 0:
+        return None
+    return value
+
+
 def check_timing(report):
-    """Exactly one clock, the board's clock net, constrained at FREQ_MHZ and met."""
+    """Exactly one clock, the board's clk net, constrained at FREQ_MHZ and met."""
     clocks = report["fmax"]
     if len(clocks) != 1:
         raise SystemExit(f"nextpnr timed {len(clocks)} clocks ({sorted(clocks)}): expected one")
     (name, entry), = clocks.items()
-    if "clk" not in name:
+    if not is_board_clock(name):
         raise SystemExit(f"nextpnr timed {name!r}, not the board's clk net")
     if entry.get("constraint_mhz") != FREQ_MHZ:
         raise SystemExit(f"the timed clock was constrained at {entry.get('constraint_mhz')} "
                          f"MHz, not {FREQ_MHZ}")
-    if entry["achieved_mhz"] < FREQ_MHZ:
-        raise SystemExit(f"fmax {entry['achieved_mhz']} MHz does not meet {FREQ_MHZ} MHz")
+    achieved = achieved_mhz(entry)
+    if achieved is None:
+        raise SystemExit(f"the timed clock's achieved frequency is not a finite number: "
+                         f"{entry.get('achieved_mhz')!r}")
+    if achieved < FREQ_MHZ:
+        raise SystemExit(f"fmax {achieved} MHz does not meet {FREQ_MHZ} MHz")
     return name, entry
 
 

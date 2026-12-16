@@ -172,12 +172,21 @@ def test_the_wire_format_matches_literal_vectors_and_refuses_bad_frames():
 
 def test_the_echo_probe_returns_each_byte_on_the_wire():
     """M2HW-02 - the UARTs carry bytes both ways, driven and decoded bit by bit
-    Claims: the echo top returns 0x00, 0xFF, 0x55 and 0xA3 with a high stop bit; a frame whose stop bit is low is rejected (no reply), and the next valid byte is still echoed; the transmitter is decoded bit by bit from its start edge
+    Claims: the echo top returns 0x00, 0xFF, 0x55 and 0xA3 with a high stop bit; a frame whose stop bit is low is rejected, with a concurrent monitor showing tx idle from before the malformed byte through a bounded reply window, and the next valid byte is still echoed; the transmitter is decoded bit by bit from its start edge
     """
     top = SimEcho(power_on_cycles=16)
     sim = Simulator(top)
     got = []
     results = []
+    low = []
+    phase = {"name": None}
+
+    async def monitor(ctx):
+        # concurrent: records any cycle in which tx is low while a phase is armed
+        while True:
+            if phase["name"] and ctx.get(top.uart_tx) == 0:
+                low.append(phase["name"])
+            await ctx.tick()
 
     async def drive(ctx, byte, stop=1):
         ctx.set(top.uart_rx, 1)
@@ -220,21 +229,28 @@ def test_the_echo_probe_returns_each_byte_on_the_wire():
             got.append(await receive(ctx))
             for _ in range(DIVISOR * 2):
                 await ctx.tick()
-        # a frame with a low stop bit is a framing error: no reply
+        # a frame with a low stop bit is a framing error: no reply. The monitor runs
+        # from before the malformed byte through a bounded reply window.
+        phase["name"] = "malformed"
         await drive(ctx, 0x41, stop=0)
         for _ in range(DIVISOR * 12):
             await ctx.tick()
-        results.append(ctx.get(top.uart_tx) == 1)
+        phase["name"] = "window"
+        for _ in range(DIVISOR * 2):
+            await ctx.tick()
+        results.append(list(low))
+        phase["name"] = None
         # then a valid byte is echoed again
         await drive(ctx, 0x42)
         got.append(await receive(ctx))
 
     sim.add_testbench(bench)
+    sim.add_testbench(monitor, background=True)
     sim.add_clock(1e-6)
     sim.add_clock(1e-6, domain="por")
     sim.run()
     assert got[:4] == [(b, 1) for b in (0x00, 0xFF, 0x55, 0xA3)], got
-    assert results == [True], "a low stop bit must not produce a reply"
+    assert results == [[]], ("a low stop bit produced a reply on tx", results)
     assert got[4] == (0x42, 1), got
 
 
@@ -271,15 +287,13 @@ def test_the_echo_bench_keeps_a_byte_arriving_on_the_dequeue_edge():
             seen.append(("deq byte", ctx.get(top.tx_data)))
         await ctx.tick()
         ctx.set(top.rx_strobe, 0)
-        ctx.set(top.tx_ready, 0)
-        # C is now pending: let it leave
+        # C is now pending: let it leave, keeping tx_ready high for the empty check
         ctx.set(top.tx_ready, 1)
         await ctx.delay(1e-9)
         if ctx.get(top.tx_strobe):
             seen.append(("second deq", ctx.get(top.tx_data)))
         await ctx.tick()
-        ctx.set(top.tx_ready, 0)
-        await ctx.tick()
+        await ctx.delay(1e-9)
         seen.append(("empty after", ctx.get(top.tx_strobe)))
 
     sim.add_testbench(bench)
@@ -431,9 +445,9 @@ def test_the_board_resets_then_runs_a_real_command_through_the_uart():
                      "q": 0x2001001}, reply
 
 
-def test_the_hardware_gate_requires_exact_transcripts_and_a_good_ident(tmp_path):
+def test_the_hardware_gate_requires_exact_transcripts_and_a_good_ident(tmp_path, monkeypatch):
     """M2HW-06 - the hardware gate requires exact transcripts, an IDENT preflight and a matching manifest
-    Claims: judge fails an empty reply list, a missing final reply and an extra reply, and a checksum-valid reply with one wrong field; run_gate stops after an unreadable or wrong IDENT without sending a command, and stops the transcript after a short reply; check_bitstream refuses a missing manifest, a wrong sha, wrong top, missing/wrong pins and a wrong clock constraint; the byte bench passes the whole gate
+    Claims: judge fails an empty reply list, a missing final reply and an extra reply, and a checksum-valid reply with one wrong field; run_gate stops after an unreadable or wrong IDENT without sending a command, and stops the transcript after a short reply; check_bitstream refuses a missing manifest, a wrong sha, wrong top, wrong pins, a non-board clock name, a NaN achieved frequency and a wrong constraint; verify_and_program resolves a repo-relative path from outside the repo, hands the loader a private copy of the exact hashed bytes, records the artifact path and digest, removes the copy, and a failed programming run never opens the port; the byte bench passes the whole gate
     """
     import hashlib
     import json
@@ -524,6 +538,10 @@ def test_the_hardware_gate_requires_exact_transcripts_and_a_good_ident(tmp_path)
             ({"pins": {"clk": "P6", "uart_tx": "P11", "uart_rx": "M14"}}, "pin map"),
             ({"fmax": {"$glbnet$clk$TRELLIS_IO_IN": {"achieved_mhz": 58.0,
                                                     "constraint_mhz": 30.0}}}, "25 MHz"),
+            ({"fmax": {"$glbnet$clk$TRELLIS_IO_IN": {"achieved_mhz": float("nan"),
+                                                    "constraint_mhz": 25.0}}}, "25 MHz"),
+            ({"fmax": {"not_clk": {"achieved_mhz": 58.0, "constraint_mhz": 25.0}}},
+             "clk net"),
             ({"fmax": {}}, "timed clocks"),
     ):
         changed = dict(record)
@@ -531,6 +549,52 @@ def test_the_hardware_gate_requires_exact_transcripts_and_a_good_ident(tmp_path)
         manifest.write_text(json.dumps(changed))
         with pytest.raises(SystemExit, match=match):
             m2_hw.check_bitstream(bit)
+
+    # verify_and_program: the loader gets a private copy of the exact hashed bytes;
+    # the fallback resolves a repo-relative path from outside the repo; a failed
+    # programming run never opens the port
+    root = tmp_path / "repo"
+    (root / "build").mkdir(parents=True)
+    fake_bit = root / "build" / "m2_board.bit"
+    fake_bit.write_bytes(b"\x5a" * 96)
+    fake_digest = hashlib.sha256(fake_bit.read_bytes()).hexdigest()
+    (root / "build" / "m2_board.inputs.json").write_text(json.dumps({
+        "top": m2_hw.EXPECTED_TOP, "pins": dict(m2_hw.EXPECTED_PINS),
+        "fmax": {"$glbnet$clk$TRELLIS_IO_IN": {"achieved_mhz": 57.0,
+                                              "constraint_mhz": 25.0}},
+        "files": {"m2_board.bit": fake_digest}}))
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    monkeypatch.setattr(m2_hw, "ROOT", root)
+    captured = {}
+
+    def fake_program(loader, board=None, cable_index=None, freq=None, cwd=None):
+        captured["bytes"] = loader.read_bytes()
+        captured["loader"] = str(loader)
+        captured["cwd"] = str(cwd)
+        return {"cmd": ["openFPGALoader", "stub"], "returncode": 0, "done": True}, True
+
+    info, rec, ok = m2_hw.verify_and_program("build/m2_board.bit", program=fake_program)
+    assert ok and captured["bytes"] == fake_bit.read_bytes()
+    assert captured["loader"].startswith(str(root / "build"))
+    assert captured["cwd"] == str(root)
+    assert rec["artifact"] == "build/m2_board.bit"
+    assert rec["artifact_sha256"] == fake_digest
+    assert rec["loader_file"].startswith("build/.verified-m2_board.bit")
+    assert not (root / "build" / ".verified-m2_board.bit").exists(), "the copy was left behind"
+
+    # a failed programming run returns before the port is opened
+    monkeypatch.setattr(m2_hw, "verify_and_program",
+                        lambda *a, **k: ({}, {"cmd": [], "returncode": 1,
+                                              "done": False}, False))
+
+    def no_port(*a, **k):
+        raise AssertionError("the port was opened after a failed programming run")
+
+    monkeypatch.setattr(m2_hw, "Serial", no_port)
+    assert m2_hw.main(["--port", "/dev/never", "--bitstream", "build/m2_board.bit",
+                       "--program"]) == 1
 
 
 def test_the_pin_file_places_every_port_and_the_build_is_staged(tmp_path, monkeypatch):
@@ -556,12 +620,25 @@ def test_the_pin_file_places_every_port_and_the_build_is_staged(tmp_path, monkey
     with pytest.raises(SystemExit, match="clocks"):
         synth_board.check_timing({"fmax": {**good["fmax"], "other": good["fmax"]
                                            ["$glbnet$clk$TRELLIS_IO_IN"]}})
-    with pytest.raises(SystemExit, match="clk"):
+    with pytest.raises(SystemExit, match="clk net"):
         synth_board.check_timing({"fmax": {"$glbnet$uart$X": {"achieved_mhz": 58.0,
                                                              "constraint_mhz": 25.0}}})
-    with pytest.raises(SystemExit, match="MHz"):
+    with pytest.raises(SystemExit, match="clk net"):
+        synth_board.check_timing({"fmax": {"not_clk": {"achieved_mhz": 58.0,
+                                                       "constraint_mhz": 25.0}}})
+    with pytest.raises(SystemExit, match="clk net"):
         synth_board.check_timing({"fmax": {"$glbnet$clk$X": {"achieved_mhz": 58.0,
                                                             "constraint_mhz": 30.0}}})
+    with pytest.raises(SystemExit, match="MHz"):
+        synth_board.check_timing({"fmax": {"$glbnet$clk$TRELLIS_IO_IN":
+                                           {"achieved_mhz": 58.0,
+                                            "constraint_mhz": 30.0}}})
+    with pytest.raises(SystemExit, match="finite"):
+        synth_board.check_timing({"fmax": {"$glbnet$clk$TRELLIS_IO_IN":
+                                           {"achieved_mhz": float("nan"),
+                                            "constraint_mhz": 25.0}}})
+    assert synth_board.is_board_clock("$glbnet$clk$TRELLIS_IO_IN")
+    assert not synth_board.is_board_clock("not_clk")
 
     build_dir = tmp_path / "build"
     build_dir.mkdir()

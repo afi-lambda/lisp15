@@ -30,8 +30,9 @@ Reply frame, 30 bytes, board to host, always the same length:
 
 A reply with status != 0 carries the machine's current state unchanged: the refused
 frame did not execute anything. IDENT (0xFE) is answered without touching the machine
-and carries IDENT_MAGIC in obj and IDENT_WORD in q, so a host can tell a board that is
-running this build from an older one or from silence.
+and carries IDENT_MAGIC in obj and IDENT_WORD in q, so a host can tell an answering board
+that speaks this protocol implementation from silence; the word names the protocol, not
+the bitstream or its sha256.
 
 The slots are the full bytes: `a` is 24 wire bits, `b` 24 and `din` 96, while the machine
 uses 18, 18 and 90. The high bits of each slot are ignored padding: the builder refuses a

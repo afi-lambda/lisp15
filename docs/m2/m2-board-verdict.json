@@ -157,11 +157,11 @@
     "path": "build/m2_board.bit",
     "sha256": "c290a7d1269f84bae6a5af2b2320f36771dfb8bdab73cac11f354e6117be2995",
     "manifest": "build/m2_board.inputs.json",
-    "manifest_sha256": "a6510e8ca52cf7ef7a86e96ac79d0a83f263e97c0df620d77b02e6ba60c38b50",
+    "manifest_sha256": "6986fcbf7145bf1a92032c9b48834b8e01cc35f6323814ff61ce684235f5649f",
     "pins": {
-      "uart_tx": "P11",
       "uart_rx": "M13",
-      "clk": "P6"
+      "clk": "P6",
+      "uart_tx": "P11"
     },
     "top": "lisp15.board:M2Board",
     "fmax": {
@@ -202,11 +202,15 @@
       "1",
       "--freq",
       "100000",
-      "build/m2_board.bit"
+      "build/.verified-m2_board.bit"
     ],
     "returncode": 0,
     "done": true,
-    "tail": "Loading: [==================================================] 100.00%\nDone\nDisable configuration: DONE"
+    "tail": "Loading: [==================================================] 100.00%\nDone\nDisable configuration: DONE",
+    "artifact": "build/m2_board.bit",
+    "artifact_sha256": "c290a7d1269f84bae6a5af2b2320f36771dfb8bdab73cac11f354e6117be2995",
+    "loader_file": "build/.verified-m2_board.bit",
+    "loader_file_bytes": 614821
   },
   "checks": [
     {
@@ -720,5 +724,5 @@
       }
     }
   ],
-  "seconds": 52.21
+  "seconds": 52.24
 }

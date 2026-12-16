@@ -69,7 +69,9 @@ build or its sha256.
 
 The channel is a stop-and-wait bench protocol, not a queue: the host sends one frame and
 reads the 30-byte reply before sending the next. A byte that arrives while the protocol is
-executing or transmitting a reply is not queued. A partial request leaves it in `PAYLOAD`
+executing or transmitting a reply is not queued; the protocol stops ignoring input when
+the last reply byte is handed to the transmitter, not when its stop bit has finished on
+the pin, which is why the host waits for the whole reply. A partial request leaves it in `PAYLOAD`
 with no timeout; the sync byte is recognised only where a request starts (it is legal
 payload), so loss of framing needs a reconfiguration or reset before retrying.
 
@@ -128,9 +130,13 @@ Simulation (in `pytest`, 8 tests, `tests/test_m2_board.py`):
 Independent Verilog simulation: `sh tools/gate_echo.sh` drives the Amaranth-emitted
 `build/m2_echo.v` bit by bit under Verilator and requires the exact line `GATE ECHO OK`
 plus five `ok:` lines, with the testbench's own exit status preserved; a wrong byte, a
-low stop bit or no reply at all is fatal. `--selftest` builds two mutants of the emitted
-Verilog (receiver tied idle; inverted transmit bit) and requires the same check to fail
-on each (`GATE ECHO SELFTEST OK`).
+low stop bit or no reply at all is fatal (`$fatal(1)`, with a watchdog on the reply start
+edge). This tests the simulated pins, not jumper continuity: the loaded `EchoTop` on the
+board is the bench wiring probe. `--selftest` builds two mutants of the emitted Verilog
+(receiver tied idle; inverted transmit bit), requires each substitution to change the
+source and each mutant to compile, and requires the simulator to exit non-zero with its
+own diagnostic (`FAIL: no reply start bit` / `FAIL: sent … got …`);
+`GATE ECHO SELFTEST OK`.
 
 Build (`python3 tools/synth_board.py --top board`), manifest retained at
 `docs/m2/m2-board-manifest.json`:
@@ -152,28 +158,41 @@ not a measured maximum board clock.
 
 Command:
 
-    .venv/bin/python tools/m2_hw.py --port /dev/ttyUSB1 --bitstream build/m2_board.bit --program
+    python3 tools/m2_hw.py --port /dev/ttyUSB1 --bitstream build/m2_board.bit \
+        --program --json build/m2_hardware_verdict.json
 
 The gate first checks the file against its manifest (sha256 c290a7d1…, top
-`lisp15.board:M2Board`, pins `{clk: P6, uart_tx: P11, uart_rx: M13}`, one timed clock
-`clk` constrained at 25 MHz and met) — local consistency between the file and its build
-record, not an attestation of the device. It then runs
-`openFPGALoader -b colorlight --cable-index 1 --freq 100000 build/m2_board.bit`, requires
-exit 0 and a `Done` line, and only then opens the port, so one bench run records the
-programming and the serial verdict together.
+`lisp15.board:M2Board`, pins `{clk: P6, uart_tx: P11, uart_rx: M13}`, exactly one timed
+clock whose routed name is the supported board clock, constrained at 25 MHz with a
+finite achieved frequency that meets it) — local consistency between the file and its
+build record, not an attestation of the device. It then writes the exact hashed bytes
+to a private copy (`build/.verified-m2_board.bit`), runs `openFPGALoader -b colorlight
+--cable-index 1 --freq 100000 build/.verified-m2_board.bit`, requires exit 0 and a
+`Done` line, removes the copy, and only then opens the port. The verdict records the
+original artifact path and its digest beside the loader's own invocation, so a rebuild
+between hashing and programming cannot substitute another bitstream, one bench run
+records programming and the serial verdict together, and a failed programming run leaves
+the port unopened.
 
     board /dev/ttyUSB1: ok (24/24 checks), 52.2 s (programming at 100 kHz ~49.7 s,
     serial exchange phase ~2.5 s; both are host wall-clock, not core latency)
 
+The retained verdict is copied from `build/m2_hardware_verdict.json` without rewriting
+paths: its `program` block names the original artifact (`build/m2_board.bit`), its
+sha256, the private loader copy (`build/.verified-m2_board.bit`, removed after the run),
+the loader command actually executed and its exit status.
+
 The 24 checks: IDENT; 20 commands; two negative controls; one follow-up observation.
+IDENT names the protocol implementation, not the build or its sha256.
 
 - 20 commands, from the reset state: READ_HEAP 0 (`q = 0x40004004E`, hp 207, sp 0);
   dangling DEREF refused (err 4, `q` kept); CONS(7, NIL) (`obj = 0x100CF`, hp 208);
   READ_HEAP 207 (`q = 0x800000007`); CAR → 7; CDR → NIL; CDR(NIL) → `0x10003` (the
   symbol path); READ_SYM 1 → `0x2001001`; live DEREF; READ_NAME 1 and 22; CHECK → 1;
-  ATOM → T; NULL → T; EQ identical → T; EQ distinct fixnums → NIL; PUSH with a 90-bit
-  `din` non-zero frame (sp 1); READ_STACK 0 → that frame; NOP (preserves `q`); CAR of
-  an atom refused (err 4, `q` keeps the non-NIL 90-bit frame).
+  ATOM → T; NULL → T; EQ identical → T; EQ distinct fixnums → NIL; PUSH with a non-zero
+  pattern in the 90-bit `din` field (`0x123456789ABCDEF0123`, 73 significant bits; the
+  upper 17 bits are not shown to survive transport) (sp 1); READ_STACK 0 → that frame;
+  NOP (preserves `q`); CAR of an atom refused (err 4, `q` keeps the non-NIL frame).
   Distinct codes exercised: `0, 1, 2, 3, 4, 5, 7, 11, 12, 13, 14, 15, 16, 17` (14 of
   the 18 codes). Not exercised on the board: POP (6), READ_UCODE (8), READ_RBUF (9),
   READ_PBUF (10).
@@ -181,14 +200,19 @@ The 24 checks: IDENT; 20 commands; two negative controls; one follow-up observat
   status 1; an unknown wire command `0x21` (low five bits alias CONS) with valid
   operands answers status 2. Both replies must match the full idle snapshot (err 4,
   done 0, hp 208, sp 1, obj `0x100CF`, `q` = the 90-bit frame); then a valid READ_HEAP
-  207 checks that no delayed side effect occurred (`q = 0x800000007`, hp 208).
-- On the byte bench the same table passes (24/24), and IDENT and both refused frames
-  assert no `start` and no region strobe.
+  207 shows no observed allocation and no change to heap row 207 (`q = 0x800000007`,
+  hp 208). The direct evidence that IDENT and the refused frames execute nothing is the
+  byte-bench check that neither `start` nor a region strobe is asserted; the reply
+  comparisons are what the wire shows. Exact cardinality applies to the list of replies
+  handed to `judge`: the serial reader takes 30 bytes and drains between exchanges, so it
+  does not establish that no surplus bytes appeared on the wire.
+- On the byte bench the same table passes (24/24).
 
-Two consecutive runs from the fixed tip passed 24/24 each; the one retained in
-`docs/m2/m2-board-verdict.json` is the second (`build/m2_board.bit` sha256
-`c290a7d1269f84bae6a5af2b2320f36771dfb8bdab73cac11f354e6117be2995`, manifest sha256
-`a6510e8ca52cf7ef7a86e96ac79d0a83f263e97c0df620d77b02e6ba60c38b50`).
+The retained run is the fresh run after the runner change; two earlier runs of the
+same RTL through the same gate also passed 24/24 each. The retained run recorded
+`build/m2_board.bit` sha256 `c290a7d1269f84bae6a5af2b2320f36771dfb8bdab73cac11f354e6117be2995`
+and manifest sha256
+`6986fcbf7145bf1a92032c9b48834b8e01cc35f6323814ff61ce684235f5649f`).
 
 ## What the run shows, and what it does not
 

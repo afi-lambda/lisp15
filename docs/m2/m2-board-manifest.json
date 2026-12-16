@@ -1,9 +1,9 @@
 {
   "top": "lisp15.board:M2Board",
   "pins": {
-    "uart_tx": "P11",
     "uart_rx": "M13",
-    "clk": "P6"
+    "clk": "P6",
+    "uart_tx": "P11"
   },
   "freq_mhz": 25.0,
   "seed": "1",
@@ -64,21 +64,21 @@
   },
   "lpf": "tools/colorlight_5a_75b.lpf",
   "files": {
-    "src/lisp15/board.py": "0fae5e13f5a43b9e3cee1f84c774b741000a475d0fc99ad9c68026f2935d96c8",
+    "src/lisp15/board.py": "d18026cbdf011d565c2a78deda763eae66705d4512f8aaebebf08c374504eaad",
     "src/lisp15/boot.py": "e785432ce3c85531e472e9e42d78784fd8ed8be0521b71516f50309b43094640",
     "src/lisp15/m1.py": "e1aa6a70eda5e6ff9e5b105c151f287bf69827ad7db51b581ce50f6ff429791e",
     "src/lisp15/mem.py": "8fa6427885bd70c7fee5792bb027027476d08743a7a2bbcda56f6931946d7143",
     "src/lisp15/objects.py": "28ea6c8b9cad0046bee497f9fc77c38f019b3a5adbaf3984881c4306fce41eb8",
     "src/lisp15/uart.py": "486cb59ae25d2e9af0977c1f3927c6b47aeda03591eba39a59951c1a3c815a01",
-    "src/lisp15/wire.py": "ad578fdb0c7562d8dfa864313bb9f2e3a9bfdb3112843523be5a4a740a4a9f28",
-    "tools/synth_board.py": "e377badd7c96e7d48d4e3a6c5f02606d4248e0ea85a414245579b2c693ce7986",
+    "src/lisp15/wire.py": "bef52201dec5e64c99a69c21ff75d68c1810147ed4534a51168a505ce76431f1",
+    "tools/synth_board.py": "8c7b8ab5bc52d54581a011f8048c087381bc94c65b8fea865fcb003786ca2e78",
     "tools/colorlight_5a_75b.lpf": "9c0a93357985ad76060f78b2b040c19c361e647115099cfcb68e46735da937c4",
-    "m2_board.v": "9dec124bbab1ac743cbc755223849d459bd1f6fc69b33675c9ac47ad988c1a91",
-    "m2_board.json": "8334fc8070def05b18ecb9e570094b879ca88afdd419aa5119cb3705a80607c5",
+    "m2_board.v": "35b6f7790aad2388b5483ed6d2bee85912e092e76482733f92a127a663546053",
+    "m2_board.json": "b85e2ba74a77eacb97912c44d54759b5d6258940b03566c4a8c76b5015cdf4b5",
     "m2_board.yosys.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "m2_board.config": "08b1f3e763ff7673b86d25edea5a286e40270b2d6ceca05a579575dd46f54414",
     "m2_board.report.json": "8f35626f1759fc8490a2e45816d2257da35fab942844b8e7f496bda92e33f4fe",
-    "m2_board.nextpnr.log": "0945a294c4aaba62b7206622ea2f21e5dc48d8f23efb38ceae27348c071c0a43",
+    "m2_board.nextpnr.log": "ee557737c27748574800412c37d285aa3d61460e24de429f09754efb7baa9982",
     "m2_board.ecppack.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "m2_board.bit": "c290a7d1269f84bae6a5af2b2320f36771dfb8bdab73cac11f354e6117be2995"
   }

@@ -24,7 +24,8 @@ The framed channel is a stop-and-wait bench protocol, not a queue:
 
 - one request at a time: a reply is sent before the next request is accepted, and a byte
   that arrives while the protocol is executing or transmitting a reply is not queued (the
-  host waits for the 30-byte reply);
+  host waits for the 30-byte reply; the protocol stops ignoring input when the last reply
+  byte is handed to the transmitter, not when its stop bit has finished on the pin);
 - a request is a fixed 21 bytes and the sync byte is looked for only in WAIT_SYNC; a
   partial request leaves the protocol in PAYLOAD with no timeout, and the next sync byte
   is consumed as a payload byte (0xA5 is legal payload), so loss of framing needs a

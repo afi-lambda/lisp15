@@ -1035,10 +1035,12 @@ retained at `docs/m2/m2-board-manifest.json` and `docs/m2/m2-board-verdict.json`
   Done, then runs the serial gate. Two consecutive runs: 24/24 checks each (52.2 s
   including programming; ~2.5 s serial phase). Sequence covers 14 of the 18 codes
   (0,1,2,3,4,5,7,11,12,13,14,15,16,17), CAR=7 vs CDR=NIL on CONS(7,NIL), CDR(NIL) =
-  0x10003, non-zero 90-bit din via PUSH/READ_STACK, NOP, refusal preserving non-NIL q,
-  corrupt CONS frame (status 1) and unknown 0x21 aliasing CONS (status 2) both matching
-  the full idle snapshot, then a READ_HEAP observation. Also reads back heap row 0,
-  symbol record 1, names 1 and 22 from the block RAM.
+  0x10003, a non-zero pattern in the 90-bit din field (0x123456789ABCDEF0123, 73
+  significant bits; the upper 17 are not shown to survive transport) via
+  PUSH/READ_STACK, NOP, refusal preserving non-NIL q, corrupt CONS frame (status 1) and
+  unknown 0x21 aliasing CONS (status 2) both matching the full idle snapshot, then a
+  READ_HEAP observation showing no observed allocation and no change to heap row 207.
+  Also reads back heap row 0, symbol record 1, names 1 and 22 from the block RAM.
 - **Claims updated.** `m2-spec.json` status is `implemented`, `status_note`, `M2-SPEC.md`
   top and §7 and the panel banner ("board smoke test recorded") are reconciled; the run
   is called a recorded board smoke test and the panel gate does not reproduce it.
@@ -1078,3 +1080,36 @@ held the branch on five blockers; all were fixed on the branch:
    (directed test); the protocol is documented as stop-and-wait with no queue, no
    timeout recovery (bench protocol; reconfiguration needed on loss of framing) and
    ignored padding bits (tested).
+
+
+## M2 hardware review round two (2026-12-16)
+
+The second review (advice_m2-hardware-review2) held PR #8 at `8d884ce` on three
+before-merge items; fixes:
+
+1. **gate_echo `--selftest`.** Explicit status checks; each mutant substitution must
+   change the source (`cmp -s`), must compile, and the simulator must exit non-zero with
+   its own diagnostic (`FAIL: no reply start bit` / `FAIL: sent ... got ...`); a compile
+   failure fails the self-test. `GATE ECHO OK` + `GATE ECHO SELFTEST OK`.
+2. **UART regressions.** M2HW-02 runs a concurrent monitor that arms before the malformed
+   byte and requires tx to stay idle through a bounded reply window (restoring the old
+   unconditional strobe made it fail: tx low throughout the window, then passed again);
+   M2HW-03 keeps tx_ready high for the final empty check.
+3. **Runner/provenance.** `verify_and_program` hashes the file against the manifest,
+   writes those exact bytes to `build/.verified-m2_board.bit`, programs that private copy,
+   removes it, and records the original artifact path + digest beside the loader command
+   actually run; a failed programming run returns before opening the port (test with a
+   stub and a Serial that raises). `check_bitstream` and `check_timing` share
+   `synth_board.is_board_clock` (exact routed names only) and require a finite positive
+   achieved frequency; NaN and `not_clk` are refused. A fresh SRAM load + board verdict
+   was run and retained (`docs/m2/m2-board-manifest.json`, `m2-board-verdict.json`), with
+   paths as the runner emitted them (no normalisation).
+
+Claims narrowed: controls and follow-up show no observed allocation and no change to
+heap row 207 (the byte-bench start/strobe check is the direct evidence for "executes
+nothing"; exact cardinality is a property of the reply list judged, the serial reader
+takes 30 bytes and drains between exchanges); din is described as a non-zero pattern in
+the 90-bit field; IDENT names the protocol implementation, not the build or its sha256;
+`gate_echo.sh` tests the simulated pins (the loaded EchoTop is the bench wiring probe);
+the byte FSM stops ignoring input when the last reply byte is handed to the transmitter,
+not when its stop bit finishes on the pin.

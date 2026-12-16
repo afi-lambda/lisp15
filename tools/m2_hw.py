@@ -348,27 +348,78 @@ def check_bitstream(path):
     if len(clocks) != 1:
         raise SystemExit(f"the manifest records {len(clocks)} timed clocks, not one")
     (clk, entry), = clocks.items()
-    if "clk" not in clk or entry.get("constraint_mhz") != 25.0 \
-            or entry.get("achieved_mhz", 0) < 25.0:
+    import synth_board
+    if not synth_board.is_board_clock(clk):
+        raise SystemExit(f"the manifest times {clk!r}, not the board's clk net")
+    achieved = synth_board.achieved_mhz(entry)
+    if entry.get("constraint_mhz") != 25.0 or achieved is None or achieved < 25.0:
         raise SystemExit(f"the manifest's timed clock {clk!r} is not clk at 25 MHz met: {entry}")
-    return {"path": str(path), "sha256": digest,
-            "manifest": str(manifest),
+    try:
+        rel = path.resolve().relative_to(ROOT.resolve()).as_posix()
+    except ValueError:
+        rel = str(path)
+    return {"path": rel, "sha256": digest,
+            "manifest": key_for_path(manifest),
             "manifest_sha256": hashlib.sha256(raw).hexdigest(),
             "pins": pins, "top": record["top"], "fmax": clocks,
-            "utilization": record.get("utilization", {})}
+            "utilization": record.get("utilization", {}),
+            "raw_bytes": path.read_bytes()}
+
+
+def key_for_path(path):
+    """Repo-relative posix path when inside the repository, else the absolute path."""
+    path = pathlib.Path(path).resolve()
+    try:
+        return path.relative_to(ROOT.resolve()).as_posix()
+    except ValueError:
+        return str(path)
 
 
 def program_bitstream(bitstream, board="colorlight", cable_index="1", freq="100000",
-                      timeout=300):
-    """Program the hashed file over JTAG; return (record, ok)."""
+                      timeout=300, cwd=None):
+    """Program the given file over JTAG; return (record, ok)."""
+    path = pathlib.Path(bitstream)
+    arg = path
+    if cwd is not None and path.is_absolute() and path.is_relative_to(pathlib.Path(cwd)):
+        arg = path.relative_to(pathlib.Path(cwd))
     cmd = ["openFPGALoader", "-b", board, "--cable-index", str(cable_index),
-           "--freq", str(freq), str(bitstream)]
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+           "--freq", str(freq), str(arg)]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd)
     out = (r.stdout or "") + (r.stderr or "")
     done = re.search(r"^Done\b", out, re.M) is not None
     record = {"cmd": cmd, "returncode": r.returncode, "done": done,
               "tail": "\n".join(out.strip().splitlines()[-3:])}
     return record, r.returncode == 0 and done
+
+
+def verify_and_program(bitstream_arg, program=program_bitstream, board="colorlight",
+                       cable_index="1", freq="100000"):
+    """Check the manifest, then program a private copy of the exact hashed bytes.
+
+    The bytes read for the digest are the bytes written to the loader's file, so a
+    rebuild between hashing and programming cannot substitute another bitstream. The
+    record names the original artifact and its digest beside the loader invocation.
+    """
+    info = check_bitstream(bitstream_arg)
+    raw = info.pop("raw_bytes")
+    loader = ROOT / "build" / (".verified-" + pathlib.Path(info["path"]).name)
+    loader.parent.mkdir(parents=True, exist_ok=True)
+    loader.write_bytes(raw)
+    loader_key = key_for_path(loader)
+    try:
+        record, ok = program(loader, board=board, cable_index=cable_index, freq=freq,
+                             cwd=ROOT)
+    finally:
+        try:
+            loader.unlink()
+        except OSError:
+            pass
+    record = dict(record)
+    record["artifact"] = info["path"]
+    record["artifact_sha256"] = info["sha256"]
+    record["loader_file"] = loader_key
+    record["loader_file_bytes"] = len(raw)
+    return info, record, ok
 
 
 def run_sequence_sim(requests):
@@ -459,10 +510,10 @@ def main(argv=None):
         if not args.program:
             raise SystemExit("--program is required for a board verdict: the verdict "
                              "records the programming run and the serial run together")
-        verdict["bitstream"] = check_bitstream(args.bitstream)
-        prog, prog_ok = program_bitstream(pathlib.Path(args.bitstream).resolve(),
-                                          board=args.board, cable_index=args.cable_index,
-                                          freq=args.jtag_freq)
+        info, prog, prog_ok = verify_and_program(args.bitstream, board=args.board,
+                                                 cable_index=args.cable_index,
+                                                 freq=args.jtag_freq)
+        verdict["bitstream"] = info
         verdict["program"] = prog
         if not prog_ok:
             verdict["why"] = "openFPGALoader did not report Done"
