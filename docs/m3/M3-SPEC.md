@@ -23,6 +23,13 @@ is 144 bits with byte characters low first, length in 132:128 and reserved 143:1
 M3-03 fixes the boot image: 26 symbols, 207 rows, checksum `5b3fc49a…`, NIL's
 record points at row 3, CDR(NIL) = `0x10003`, first ordinary CONS = `0x100CF`.
 
+Errata recorded without editing the accepted M0-R2 file (its acceptance hash
+`b66ec11d…` is unchanged): M0-R2 §8's "ASCII character objects" in PNAME lists are
+fixnum characters in this profile (the decoder and image use fixnums, not
+CHARACTER-tag words), and §9's fixture labels `0x20020` / `0x20040` ("FUNCTION
+32/64") are typographical: with bit 15 clear they are SYMBOL 32/64; the valid
+FUNCTION words the tests use are `0x28020` / `0x28040`.
+
 ## 2. Commands
 
 | code | command | inputs | success result |

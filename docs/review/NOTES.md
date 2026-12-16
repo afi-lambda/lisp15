@@ -1128,3 +1128,4 @@ not when its stop bit finishes on the pin.
 - M3SIM-03 full-table fill: 486 generated names fill slots 26..511 (S=512, hp=3123), last slot returns 0x201FF, hit allocates nothing, next miss err 6. Slow in Amaranth simulation (~3.5 min).
 - M3LEG-01 (legacy overlap on M3): passed first run; 50 of the 51 M2 fixture rows also run unchanged on M3 through the shared m2_run harness (M2-F20 unused-code sweep intentionally differs: codes 18..22 are M3 commands, not unknown).
 - M2HW-09: the M2 byte bench refuses codes 18..22 with BAD_CMD, idle fields unchanged, no start/region strobe.
+- M0-R2 errata recorded (not edited; acceptance hash unchanged): §8 PNAME characters are fixnums; §9 labels 0x20020/0x20040 as FUNCTION 32/64 are SYMBOL 32/64, valid FUNCTION words are 0x28020/0x28040.
