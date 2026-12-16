@@ -216,6 +216,8 @@ def ruler(x, y, w, fields, title, note):
 def banner(spec):
     """The head-line claim, taken from the spec so it cannot go stale on the drawing."""
     status = spec.get("status", "proposed")
+    if status == "implemented":
+        return "M2 \u2014 built in simulation and run on the board"
     if status.startswith("implemented"):
         return "M2 \u2014 built in simulation, not on the board"
     return "M2 \u2014 specified, not built"

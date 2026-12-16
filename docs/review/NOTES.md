@@ -996,3 +996,49 @@ supports.
 Clean-build gates on `d4637b5`: 8 panels, 29/29 sweep, 83 tests, GATE SIM OK, freeze
 identical to 25b2c6f, contract complete, 51 fixtures, inventory 83. The reviewer's verdict
 on this result: merge PR #7.
+
+
+## M2 hardware - the board answers (2026-12-16)
+
+M2 ran on the Colorlight 5A-75B. `tools/m2_hw.py` (the gate) and `docs/m2/M2-HARDWARE.md`
+hold the details; this is the short account.
+
+- **Design.** `src/lisp15/uart.py` (8N1 at 115200, synchronised receive armed on idle),
+  `src/lisp15/wire.py` (the frame constants and pure builders/parsers, imported by both
+  ends), `src/lisp15/board.py` (`M2Bench` = M2 machine + protocol FSM with byte
+  interface; `M2Board` = it behind the two UARTs, a power-on reset counter and the
+  three pins; `EchoTop` = the wire probe, byte in = byte out).
+- **Pins.** `tools/colorlight_5a_75b.lpf`: clk P6, uart_tx P11, uart_rx M13 (pull-up),
+  25 MHz. The build driver `tools/synth_board.py` refuses an lpf that places no pin or
+  omits a port and never passes `--lpf-allow-unconstrained`.
+- **Protocol.** Request 21 bytes (sync 0xA5, cmd, a 3, b 3, din 12, sum 1); reply 30 bytes
+  (sync 0x5A, status, err, done, hp 2, sp 2, obj 3, q 18, sum 1). `0xFE` = IDENT answers
+  without touching the machine with magic 0x1A2 and `LISP15-M2-BOARD!`. Refused frames
+  answer status 1 (bad checksum) or 2 (unknown command) and change nothing.
+- **Gates.** 6 tests in `tests/test_m2_board.py` (wire round-trip and refusals; echo bit
+  by bit; protocol on the byte bench against the RTL's values on the boot image;
+  `M2Board` through the real UARTs bit by bit; the gate's plan/drift/refusals and byte
+  bench pass; the lpf places the three ports). `sh tools/gate_echo.sh` verifies the
+  emitted echo Verilog under Verilator, bit-banged on both lines: GATE ECHO OK.
+- **Build.** `tools/synth_board.py --top board`: 1734 TRELLIS_COMB, 624 TRELLIS_FF,
+  14 DP16KD, fmax 58.02 MHz at the 25 MHz constraint; manifest with pins, fmax,
+  utilization and source/artifact digests.
+- **Board run.** `openFPGALoader -b colorlight --cable-index 1 --freq 100000
+  build/m2_board.bit` (SRAM, flash untouched), then
+  `tools/m2_hw.py --port /dev/ttyUSB1 --bitstream build/m2_board.bit`:
+  **19/19 checks, twice** (2.5 s each, each after a re-flash). The sequence covers
+  READ_HEAP, dangling and live DEREF, CONS, READ_SYM, CAR, CDR, READ_NAME (1 and 22),
+  CHECK, ATOM, NULL, EQ identical and distinct, refused CAR(NIL), plus both negative
+  controls. Bitstream sha256 b05c95261c2568499e4f7ba3f12bf05adc942258753be32d6023133d4b5559e2.
+- **Bench notes.** With the Tang Nano debugger also on the hub, `openFPGALoader`
+  needs `--cable-index 1` (index 0 is the Gowin GW2A) and `--freq 100000` loads
+  reliably. The receive wire is the fragile part: the first attempts answered nothing
+  until the adapter's channel-B TX/RX jumpers were seated; `EchoTop` (or a beacon
+  variant) is the way to tell the wire from the design before blaming the core.
+- **Claims updated.** `m2-spec.json` status is `implemented`, `status_note` and
+  `M2-SPEC.md` say what ran and what remains (interactive terminal, flash persistence);
+  the M2 panel banner is regenerated and the panel gate passes.
+- **What it does not claim.** It is not the M10 interactive terminal: no reader,
+  evaluator or printer. The bitstream was loaded into SRAM; the SPI flash was not
+  written. The boot-image readback (row 0, symbol record 1, names 1 and 22) is on the
+  programmed device for this bitstream, not a claim about the flash.

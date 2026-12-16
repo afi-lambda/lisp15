@@ -198,9 +198,11 @@ encoding breaks the suite rather than the drawing. When M2 RTL exists, each
 `implemented-in-simulation` and `implemented`) — at which point the panel may stop saying
 "specified, not built" and start saying what it measured.
 
-**Status now.** `status` is `implemented-in-simulation`. The two commands exist as
-`lisp15.m1.M2`, and `tools/m2_run.py` runs all 51 fixtures on the machine — the tests call
-that runner, and the panel calls it before it is allowed to say "simulated". M2 synthesises to 567 LUT4 / 269 FF / 14 DP16KD against M1's 546 LUT4 / 268 FF, so the
+**Status now.** `status` is `implemented`. The two commands exist as `lisp15.m1.M2`, and
+`tools/m2_run.py` runs all 51 fixtures on the machine — the tests call that runner, and the
+panel calls it before it is allowed to say "simulated". The machine also runs on the
+board: the M2 hardware note in `docs/m2/` describes the framed serial channel, the pins
+and the gates, and records the run (19/19 checks, twice, from an SRAM-loaded bitstream). M2 synthesises to 567 LUT4 / 269 FF / 14 DP16KD against M1's 546 LUT4 / 268 FF, so the
 two commands cost 21 LUTs and one more register — which register that is has not been
 attributed — and no new block RAM. The validator asserts the block-RAM
 counts and their delta: 14 read structurally from the M1 mapped netlist and 14 from the
@@ -216,6 +218,10 @@ this tree, strips Amaranth's source-location annotations - the only difference, 
 `m1.py` grew - and compares the result line for line: 7609 structural lines on both
 sides, zero differences. That is a statement about the emitted Verilog for the default
 wrapper, not about behaviour of the legacy opcodes on the widened port; the differential
-test and the Verilator bench are what cover that. Nothing has run on a board: there is no M2 bitstream and no host
-channel, so the panel says so, and `status_note` records it. The commitments stay
-commitments for the hardware question — latency and area on the die are still unmeasured.
+test and the Verilator bench are what cover that. The M2 bitstream and host channel now
+exist: the M2 machine ran on the Colorlight 5A-75B over the board's serial line, 19/19
+checks twice (the M2 hardware note in `docs/m2/`), and the panel banner says so. The board build is
+not the probe synthesis: tools/synth_board.py reports 1734 TRELLIS_COMB, 624 TRELLIS_FF,
+14 DP16KD and 58.02 MHz post-route at the 25 MHz constraint for M2Board with its UARTs and
+protocol. What remains open is the interactive terminal (reader, evaluator, printer) and
+flash persistence; no claim here rests on either.
