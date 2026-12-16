@@ -85,6 +85,15 @@ class Machine:
         latch edge, up to and including the cycle where `done` is high."""
         hist = []
 
+        def sample_writes(ctx):
+            writes = []
+            for name in REGIONS:
+                reg = getattr(self.dut, name)
+                if ctx.get(reg.w_en):
+                    writes.append((name, ctx.get(reg.w_addr),
+                                   ctx.get(reg.w_data)))
+            return writes
+
         async def bench(ctx):
             dut = self.dut
             ctx.set(dut.start, 0)
@@ -98,21 +107,15 @@ class Machine:
             ctx.set(dut.start, 0)
             for _ in range(max_cycles):
                 await ctx.delay(1e-9)
-                writes = []
-                for name in REGIONS:
-                    reg = getattr(dut, name)
-                    if ctx.get(reg.w_en):
-                        writes.append((name, ctx.get(reg.w_addr),
-                                       ctx.get(reg.w_data)))
                 hist.append({"done": ctx.get(dut.done), "err": ctx.get(dut.err),
                              "q": ctx.get(dut.q), "hp": ctx.get(dut.hp),
-                             "s": ctx.get(dut.s_count), "writes": writes})
+                             "s": ctx.get(dut.s_count), "writes": sample_writes(ctx)})
                 await ctx.tick()
                 if ctx.get(dut.done):
                     await ctx.delay(1e-9)
                     hist.append({"done": ctx.get(dut.done), "err": ctx.get(dut.err),
                                  "q": ctx.get(dut.q), "hp": ctx.get(dut.hp),
-                                 "s": ctx.get(dut.s_count), "writes": []})
+                                 "s": ctx.get(dut.s_count), "writes": sample_writes(ctx)})
                     break
             else:
                 raise AssertionError("transaction did not complete")
@@ -121,7 +124,7 @@ class Machine:
             await ctx.delay(1e-9)
             hist.append({"done": ctx.get(dut.done), "err": ctx.get(dut.err),
                          "q": ctx.get(dut.q), "hp": ctx.get(dut.hp),
-                         "s": ctx.get(dut.s_count), "writes": []})
+                         "s": ctx.get(dut.s_count), "writes": sample_writes(ctx)})
 
         self.sim = Simulator(self.dut)
         self.sim.add_testbench(bench)

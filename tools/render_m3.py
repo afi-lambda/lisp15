@@ -1,7 +1,9 @@
 """M3 panel: symbols and properties, drawn from the M3 fixture table.
 
-The validator and fixture check run before drawing, and every word on the panel is
-read from docs/m3/m3-fixtures.json or m3-spec.json.
+The validator and fixture check run before drawing. Key numbers (q, hp, S, record, rows,
+guard errors, present/miss values, synthesis counts) are read from
+docs/m3/m3-fixtures.json or m3-spec.json; the remaining row labels and explanatory
+annotations are handwritten and checked by tests/test_figures.py::FIG-18.
 """
 
 import json

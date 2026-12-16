@@ -146,6 +146,7 @@ module tb;
 
     // insert onto NIL: (CAR . 7 . old plist)
     issue(PPUT, NIL, CAR_IND, 7);
+    c_ins = cycles;
     check_q18(18'h7, "put NIL CAR 7");
     if (hp !== 13'd212) $fatal(1, "insert hp %0d", hp);
     if (heap_w !== 2 || syms_w !== 1 || names_w !== 0)
@@ -158,11 +159,11 @@ module tb;
     check_q18(19'h40007, "get NIL CAR after insert");
     issue(PGET, NIL, APVAL_IND, 0);
     check_q18(19'h60000, "get NIL APVAL after insert");
-    c_ins = cycles;
     $display("ok: insert at head (cycles=%0d)", c_ins);
 
     // replace in place: only one heap write, head and hp unchanged
     issue(PPUT, NIL, CAR_IND, 9);
+    c_rep = cycles;
     check_q18(18'h9, "put NIL CAR 9");
     if (hp !== 13'd212) $fatal(1, "replace hp %0d", hp);
     if (heap_w !== 1 || syms_w !== 0 || names_w !== 0)
@@ -173,16 +174,15 @@ module tb;
     check_q18(18'h100d2, "cdr NIL after replace");
     issue(PGET, NIL, CAR_IND, 0);
     check_q18(19'h40009, "get NIL CAR after replace");
-    c_rep = cycles;
     $display("ok: replace in place (cycles=%0d)", c_rep);
 
     // protected refusal: NIL's PNAME cannot be written, q preserved
     issue(PPUT, NIL, PNAME_IND, NIL);
+    c_prot = cycles;
     if (err !== 3'd7) $fatal(1, "protected put err %0d", err);
     if (q !== 144'h40009) $fatal(1, "protected put q changed %0h", q[17:0]);
     if (heap_w + names_w + syms_w !== 0) $fatal(1, "protected put wrote");
     if (hp !== 13'd212) $fatal(1, "protected put hp");
-    c_prot = cycles;
     $display("ok: protected refusal (cycles=%0d)", c_prot);
 
     // change the inputs while busy: an INTERN AB transaction must not be retargeted

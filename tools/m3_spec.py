@@ -42,19 +42,30 @@ def check_derived(spec):
     v2 = by["M3-02"]["value"]
     assert O.symbol(0) == v2["symbol_base"] == 0x20000
     assert O.cons(0) == v2["cons_base"] == 0x10000
-    assert (O.make_cell(0x41, 0x20000) >> 18) & 0x3FFFF == 0x20000
     assert v2["cons_cdr_lsb"] == 18
-    rec = boot.symbol_record(0x1A, O.cons(0x37))
-    assert ((rec >> v2["record_plist_lsb"]) & 0x3FFFF) == O.cons(0x37)
-    assert (rec & ((1 << (v2["record_name_msb"] + 1)) - 1)) == 0x1A
-    assert (rec >> (v2["record_plist_msb"] + 1)) == 0
+    assert (O.make_cell(0x41, 0x20000) >> 18) & 0x3FFFF == 0x20000
+    assert v2["record_plist_lsb"] == 9 and v2["record_plist_msb"] == 26
+    assert v2["record_name_msb"] == 8
+    # witnesses that distinguish the record boundaries: max index and max plist
+    rec = boot.symbol_record(0x1FF, O.cons(0x3FF))
+    assert (rec & 0x1FF) == 0x1FF and ((rec >> 9) & 0x3FFFF) == O.cons(0x3FF)
+    assert (rec >> 27) == 0
+    # and a non-zero index with cdr-only bit patterns that would leak if the slice moved
+    rec2 = boot.symbol_record(0x1A, O.cons(0x37))
+    assert (rec2 & 0x1FF) == 0x1A and ((rec2 >> 9) & 0x3FFFF) == O.cons(0x37)
+    assert (rec2 >> 27) == 0
     entry = boot.name_entry("A")
-    assert ((entry >> v2["name_length_lsb"]) & 0x1F) == 1
-    assert v2["name_length_msb"] == 132 and v2["name_rsvd_msb"] == 143
-    assert (entry >> 133) == 0
+    assert v2["name_length_lsb"] == 128 and v2["name_length_msb"] == 132
+    assert v2["name_rsvd_msb"] == 143
+    assert ((entry >> 128) & 0x1F) == 1 and (entry >> 133) == 0
     assert (entry & 0xFF) == ord("A") and ((entry >> 8) & ((1 << 120) - 1)) == 0
-    assert O.cell_cdr(O.make_cell(0x41, 0x20000)) == 0x20000
-    assert O.check(O.function(32)) == O.function(32) and O.function(32) == 0x28020
+    assert O.check(O.function(32)) == O.function(32) == 0x28020
+    try:
+        O.check(O.function(64))
+    except Exception:
+        pass
+    else:
+        raise AssertionError("function(64) must be out of range")
 
     v3 = by["M3-03"]["value"]
     img = boot.build_boot()
@@ -150,12 +161,12 @@ def check_manifest(root=None):
     assert stat.get("kinds") == block["kinds"]
     spec = load()
     synth = next(c for c in spec["claims"] if c["id"] == "M3-06")["value"]
-    for kind in ("cells", "LUT4", "TRELLIS_FF", "DP16KD", "TRELLIS_DPR16X4"):
-        if kind == "cells":
-            assert synth["cells"] == block["cells"], (synth["cells"], block["cells"])
-        else:
-            assert synth[kind] == block["kinds"].get(kind, 0), \
-                (kind, synth[kind], block["kinds"].get(kind, 0))
+    assert set(synth) == {"cells", "LUT4", "TRELLIS_FF", "DP16KD", "PDPW16KD",
+                          "TRELLIS_DPR16X4"}, sorted(synth)
+    assert synth["cells"] == block["cells"], (synth["cells"], block["cells"])
+    for kind in ("LUT4", "TRELLIS_FF", "DP16KD", "PDPW16KD", "TRELLIS_DPR16X4"):
+        assert synth[kind] == block["kinds"].get(kind, 0), \
+            (kind, synth[kind], block["kinds"].get(kind, 0))
     return True
 
 

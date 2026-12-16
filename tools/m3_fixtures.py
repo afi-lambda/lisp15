@@ -127,8 +127,9 @@ def check(table):
     assert b3[0]["expect_err"] == 1 and b3[0]["hp"] == 4094
     assert b3[1]["expect_err"] == 0 and b3[1]["hp_after"] == 4096
     assert b3[2]["expect_err"] == 0 and b3[2]["name"] == "NIL"
-    assert b3[3]["expect_err"] == 6 and b3[3]["s"] == 512
+    assert b3[3]["expect_err"] == 6 and b3[3]["s"] == 512 and b3[3]["hp"] == 4094
     assert b3[4]["expect_err"] == 6 and b3[4]["s"] == 512
+    assert "hp" not in b3[4]
 
     # M3SIM-04: before publication refused, after publication record/plist
     assert by["M3SIM-04"]["cases"][0]["expect_err"] == 4
@@ -157,7 +158,8 @@ def check(table):
     # M3SIM-08 boundaries and M3SIM-09 full-heap replacement
     b8 = by["M3SIM-08"]["cases"]
     assert b8[1]["expect_err"] == 1 and b8[1]["hp"] == 4095
-    assert b8[2]["expect_err"] == 0 and b8[2]["hp_after"] == 4096
+    assert b8[2]["expect_err"] == 0 and b8[2]["hp"] == 4094
+    assert b8[2]["hp_after"] == 4096
     b9 = by["M3SIM-09"]["cases"]
     assert b9[0]["writes"][0][1] == 58 and b9[1]["writes"][0][1] == 208
     assert b9[2]["hp"] == 4096 and b9[2]["expect_err"] == 0

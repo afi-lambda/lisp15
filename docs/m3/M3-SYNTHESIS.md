@@ -15,6 +15,10 @@ LFE5U-25F target).
 | CCU2C | 146 |
 | PFUMX | 751 |
 | L6MUX21 | 99 |
+| $scopeinfo | 8 |
+
+The rows sum to the printed total 10220 (the last 8 are Yosys scope markers, not
+hardware cells).
 
 Memory mapping from the Yosys log: heap -> 8 DP16KD, stack -> mapped through the
 PDPW16KD template and present in the final statistics as 3 more DP16KD (final total 11
@@ -33,22 +37,23 @@ Provenance at measurement time:
     `tools/m3_spec.py --check --require-manifest` verifies header, parsed stats,
     source set and artifact digests)
 
-Observed transaction latencies through `tools/m3_run.py` (Amaranth simulation). The
-Verilator bench independently printed alloc 60, hit 57, insert 11, replace 7, refusal 3
-after its own counting convention; it is a different counter, not a claim that the two are
-equal:
+Observed transaction latencies through `tools/m3_run.py` (Amaranth simulation).
+The Verilator bench agrees on the named stimuli: intern A allocation 60, intern A hit
+57, insert NIL/CAR=7 12, replace NIL/CAR=9 7, protected refusal 3 (both count the latch
+edge as cycle 1). Property misses depend on list depth:
 
-| transaction | cycles |
+| transaction (stimulus) | cycles |
 |---|---:|
 | legacy command (three clocks) | 3 |
 | INTERN boot hit NIL | 5 |
 | INTERN miss A allocation | 60 |
 | INTERN hit A (scan 27 entries) | 57 |
-| PROPERTY_GET boot hit (CAR SUBR) | 9 |
-| PROPERTY_GET miss | 9 |
-| PROPERTY_PUT insert | 12 |
-| PROPERTY_PUT replace | 7 |
-| protected refusal | 3 |
+| PROPERTY_GET boot hit (CAR/SUBR, second pair) | 9 |
+| PROPERTY_GET miss (NIL/CAR, two pairs walked) | 9 |
+| APVAL_GET miss (LAMBDA, one pair) | 7 |
+| PROPERTY_PUT insert (NIL/CAR=7) | 12 |
+| PROPERTY_PUT replace (NIL/CAR=9) | 7 |
+| protected refusal (NIL/PNAME) | 3 |
 
 Not measured: post-route Fmax, timing closure, a board build or a programmed-memory
 run. M3 does not claim a board result; M2's 25 MHz route and 24-check board run
