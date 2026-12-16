@@ -2,8 +2,8 @@
 
 Status: implemented in simulation. Machine-readable twin:
 `docs/m3/m3-fixtures.json`; validator `tools/m3_fixtures.py --check`.
-This is a representative table: `--check` validates the transcribed
-literals and boundary/refusal fields against the M0-R2 layout and the
+This is a representative table: `--check` validates **selected**
+transcribed literals and boundary/refusal fields against the M0-R2 layout and the
 decoded boot image, and checks this Markdown matches the JSON. The
 behavioral tests carry their own transcribed literals and do not execute
 this JSON.

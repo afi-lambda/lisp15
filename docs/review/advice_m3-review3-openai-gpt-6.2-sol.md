@@ -1,0 +1,8 @@
+<!-- model: openai/gpt-6.2-sol | 2026-12-16 22:46 | usage {"prompt_tokens": 47635, "completion_tokens": 1472, "total_tokens": 49107, "cost": 0.133806, "is_byok": false, "prompt_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 47632, "audio_tokens": 0, "video_tokens": 0}, "cost_details": {"upstream_inference_cost": 0.133806, "upstream_inference_prompt_cost": 0.119086, "upstream_inference_completions_cost": 0.01472}, "completion_tokens_details": {"reasoning_tokens": 1182, "image_tokens": 0, "audio_tokens": 0}} -->
+
+**Merge PR #9 at `24c838c`. Blockers 3 and 4 are closed; no merge blockers remain.**
+
+- **3 — Synthesis evidence:** The bench now captures each `PROPERTY_PUT` latency before a follow-up command can overwrite the counter. The documented latencies match the reported rerun for the named stimuli, and the two property-miss depths are distinguished. The manifest check covers the exact M3-06 count set, including `PDPW16KD`. The cell breakdown sums to 10,220 with the eight `$scopeinfo` markers separately identified as non-hardware.
+- **4 — Fixture and figure claims:** M3-02 now pins the exact field positions that previously escaped validation. The fixture checker pins the both-full `INTERN` setup and both heap pointers for the exact-fit `PROPERTY_PUT` case. The renderer no longer claims every word comes from JSON. One non-blocking wording cleanup: say `--check` validates **selected** literals and boundary fields. For example, the exact-fit `INTERN` row’s starting `hp=4093` is documented but not pinned by the checker.
+
+This was a static re-review of the supplied files and reported gate results; I did not rerun the gates or inspect the raw Yosys log. M3-09 remains a prerequisite for M4, not for this merge.
