@@ -891,3 +891,36 @@ numbered blockers. What was done, in order, with the red each one produced:
    `check_addressed_read` now requires `before["q"] != want_q`, and the NULL scrub between
    readbacks is checked as a transaction (done [0,0,1], err 0, no strobes, q == T) instead
    of being assumed.
+
+
+## M2 rereview eight - the merge bar (2026-12-16)
+
+The eighth rereview refused to merge `3d2f200` and set a three-item bar. What was done:
+
+1. **One window checker on the indexed plan.** `run_fixture` builds a single plan of
+   entries (setup, scrub, readback, extra, scored, payload) and checks index it, replacing
+   the second list `list(setup) + list(extra)` that ignored the readbacks inserted between
+   them. `check_predicate` is the common window for predicate rows and scrubs;
+   `check_window` now holds `moves` fields on the armed-EXEC sample and on the edge after
+   completion, and compares every region's r_addr/w_addr/w_data between the request-high
+   and post-drop samples. `Machine.run(back_to_back=True)` issues the next command on the
+   first idle edge after completion, with a test; the readback checker gets direct
+   negatives (late strobe, no-op expectation, q cleared after completion).
+2. **Manifests and statistics.** The stat parser is bounded to the final `=== top ===`
+   block in both producer and validator. `_m2_block_rams` requires `build/m2.v` and the log
+   in the manifest, compares cells, DP16KD and PDPW16KD individually, and requires the
+   manifest's script to be the producer's `SCRIPT`. `_m1_block_rams` verifies the manifest
+   with `figures_model.verify_provenance` (exact input set plus netlist); a netlist-only
+   manifest used to be accepted, and the old test blessed it. New negatives for
+   missing-m2.v, cell-total mismatch, and a later section's cell-like number.
+3. **Clipped names and claims.** `check_figure_contract.main` printed `const[4:]` on names
+   with no `CMD_` prefix (NOP blank, READ_HEAP as `_HEAP`) - fixed, with a test that every
+   name is printed. `Built.operand` keeps the recipe dicts, not bare ids. The differential
+   test appends the heap and stack readbacks to the script the two machines actually run,
+   with a nonzero PUSH payload. The predicate branch validates expect.writes/obj/hp/sp.
+   Docs: first-match not disjoint; only CONS-built rows are read back; the timing
+   paragraph says what the eight probes measure and what is read from the FSM; the extra
+   FF is not attributed; freeze baseline is the commit 25b2c6f (7609 lines); README 80.
+
+Run from an empty `build/`: the panel gate bootstrapped (8 panels reproduce HEAD, 29/29
+sweep claims fail when broken) and the full suite passed, 80 tests.
