@@ -92,7 +92,7 @@ def main():
     body.append(d.text(30, 615, "M3-04: intern validates, scans, misses, publishes; "
                        "M3-05: walker/insert/replace", 11, d.MUTED))
     body.append(d.text(30, 635, "M3-06 synthesis: %d cells, %d LUT4, %d DP16KD, "
-                       "%d TRELLIS_DPR16X4 (names/syms distributed)"
+                       "%d TRELLIS_DPR16X4 (names/syms block RAM)"
                        % (spec_by["M3-06"]["value"]["cells"],
                           spec_by["M3-06"]["value"]["LUT4"],
                           spec_by["M3-06"]["value"]["DP16KD"],

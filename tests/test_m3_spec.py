@@ -81,3 +81,20 @@ def test_m3_09_history_citations_are_recorded():
                    "ATTRIB", "GET", "PROP", "define", "deflist", "remprop",
                    "octal", "decimal", "found bit", "policy", "head", "deviations"):
         assert needle in text, needle
+
+
+def test_m3_06_synthesis_claim_records_block_ram_mapping():
+    """M3BRAM-03 - M3-06 records the block-RAM mapping
+    Claims: M3-06 records 3558 cells, 2170 LUT4, 830 FF, 16 DP16KD, 0 PDPW16KD and 0 TRELLIS_DPR16X4, and the manifest agrees when present
+    """
+    import m3_spec
+
+    spec = m3_spec.load()
+    by = {c["id"]: c for c in spec["claims"]}
+    value = by["M3-06"]["value"]
+    assert value == {"cells": 3558, "LUT4": 2170, "TRELLIS_FF": 830,
+                     "DP16KD": 16, "PDPW16KD": 0, "TRELLIS_DPR16X4": 0}, value
+    manifest = os.path.join(os.path.dirname(__file__), "..", "build",
+                            "m3_synth.inputs")
+    if os.path.exists(manifest):
+        assert m3_spec.check_manifest() is True

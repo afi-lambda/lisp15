@@ -8,10 +8,13 @@ from amaranth.hdl import Memory
 
 
 class Region(Elaboratable):
-    def __init__(self, width, depth, init=None):
+    def __init__(self, width, depth, init=None, ram_style=None,
+                 read_transparent=True):
         self.width = width
         self.depth = depth
         self.init = init
+        self.ram_style = ram_style
+        self.read_transparent = read_transparent
         self.w_addr = Signal(range(depth))
         self.w_data = Signal(width)
         self.w_en = Signal()
@@ -21,10 +24,17 @@ class Region(Elaboratable):
 
     def elaborate(self, platform):
         m = Module()
-        mem = Memory(width=self.width, depth=self.depth, init=self.init)
+        if self.ram_style is None:
+            mem = Memory(width=self.width, depth=self.depth, init=self.init)
+        else:
+            mem = Memory(width=self.width, depth=self.depth, init=self.init,
+                         attrs={"ram_style": self.ram_style})
         m.submodules.mem = mem
         wp = mem.write_port(domain="sync")
-        rp = mem.read_port(domain="sync")
+        if self.read_transparent:
+            rp = mem.read_port(domain="sync")
+        else:
+            rp = mem.read_port(domain="sync", transparent=False)
         m.d.comb += [
             wp.addr.eq(self.w_addr),
             wp.data.eq(self.w_data),
