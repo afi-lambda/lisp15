@@ -79,5 +79,5 @@ def test_m3_09_history_citations_are_recorded():
     for needle in ("7.3 Property Lists", "Appendix A", "Appendix B",
                    "10011", "11771", "10134", "06421", "77640",
                    "ATTRIB", "GET", "PROP", "define", "deflist", "remprop",
-                   "head", "deviations"):
+                   "octal", "decimal", "found bit", "policy", "head", "deviations"):
         assert needle in text, needle
