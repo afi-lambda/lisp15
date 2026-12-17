@@ -1,0 +1,6 @@
+Re-review PR #12 after your first review (docs/review/advice_m3-hw-review1-openai-gpt-6.2-sol.md); head moved d1f40e9 -> 7c4f4c? (see branch head). Fixes:
+- tools/m3_hw.py check_bitstream now reads bytes once, hashes that same buffer, returns raw_bytes; verify_and_program creates unique temp dir under build via mkdtemp, stages exact bytes there with .bit suffix, removes dir in finally.
+- tests/test_m3_board.py adds M3HW-05: injected loader receives private .bit outside artifact path, its bytes hash equals reported artifact_sha256, staging dir removed; M3HW-04 updated/valid against refreshed records.
+- Rebuilt M3Board bitstream same sha f4ca3075...; manifest refreshed (nextpnr log changed, manifest sha 4f329137...); reran actual board gate with corrected tool: 22/22 checks, 52.86 s, ok; retained docs/m3/m3-board-manifest.json and verdict refreshed.
+- M3-HARDWARE narrowed final READ_HEAP statement (channel answers, observed row/heap unchanged; no claim about delayed side effects elsewhere), labeled APVAL_GET NIL as present NIL 0x60000; M3-SPEC M3-06 explicitly core-only synthesis record.
+- Tests now 118; clean-build gates at previous head d1f40e9 were green (117 tests, panels, etc.); final gates will run at new head. Please state merge or remaining blockers.
