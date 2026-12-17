@@ -31,7 +31,8 @@ def test_m3_spec_kinds_evidence_and_status():
     spec = m3_spec.load()
     assert m3_spec.check_kinds(spec) is True
     assert spec["status"] == "implemented-in-simulation"
-    assert "board" in spec["status_note"] and "pending" in spec["status_note"]
+    assert "board" in spec["status_note"] and "M3-HISTORY.md" in spec["status_note"]
+    assert "M3-09" in spec["status_note"]
     by = {c["id"]: c for c in spec["claims"]}
     assert by["M3-04"]["verified_by"] == ["M3SIM-01", "M3SIM-02", "M3SIM-03",
                                           "M3SIM-04", "M3SIM-11"]
@@ -65,3 +66,18 @@ def test_m3_fixture_table_validates_against_the_layout():
     table = m3_fixtures.load()
     assert m3_fixtures.check(table) is True
     assert len(table["fixtures"]) == 11
+
+
+def test_m3_09_history_citations_are_recorded():
+    """M3-09 - historical citations are recorded in docs/m3/M3-HISTORY.md
+    Claims: the file exists, names the 1962 manual sections (7.3, Appendix A, Appendix B), the reconstructed Bonnie's Birthday Assembly listing with PROP/GET/ATTRIB/INTERN addresses, and states the M3 deviations from the historical profile
+    """
+    path = os.path.join(os.path.dirname(__file__), "..", "docs", "m3",
+                        "M3-HISTORY.md")
+    assert os.path.exists(path), "docs/m3/M3-HISTORY.md is missing"
+    text = open(path).read()
+    for needle in ("7.3 Property Lists", "Appendix A", "Appendix B",
+                   "10011", "11771", "10134", "06421", "77640",
+                   "ATTRIB", "GET", "PROP", "define", "deflist", "remprop",
+                   "head", "deviations"):
+        assert needle in text, needle

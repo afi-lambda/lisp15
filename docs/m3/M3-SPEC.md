@@ -102,6 +102,8 @@ in `docs/m3/M3-SYNTHESIS.md`.
 M3-07: the board is deferred. `wire.py`, M2Board and `m2_hw.py` are unchanged, no
 M3 bitstream was loaded and no board rerun is M3 evidence. M3-08: M3 requires
 fresh elaboration/configuration for a clean image; resetting the FSM, `hp` and
-`S` does not restore RAM, so no warm reset is advertised. M3-09 records the
-historical Appendix B / listing citation gate as still open, to be closed before
-M4.
+`S` does not restore RAM, so no warm reset is advertised. M3-09: the 1962 manual
+Appendix B / Appendix A property-list and the reconstructed "Bonnie's Birthday
+Assembly" listing citations are recorded in `docs/m3/M3-HISTORY.md`, together with
+the M3 deviations (BCD vs fixnum names, harness-only PUT names, head insertion vs
+ATTRIB append, no flags/remprop).
