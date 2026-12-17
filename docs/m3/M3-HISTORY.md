@@ -111,7 +111,8 @@ M3's symbol/property profile is aligned with the manual at these points:
 - Updating an existing indicator replaces its old value, per `deflist`/`define`
   ("the old value will be replaced by the new one", Appendix A p. 59).
 - `NIL` has both `PNAME` and `APVAL` on its property list at boot (manual §7.3,
-  p. 39; M3 boot rows 3–6, CDR(NIL) = `0x10003`; `T` APVAL is `0x60001`).
+  p. 39; M3 boot rows 3–6, CDR(NIL) = `0x10003`; the `T` APVAL lookup response is
+  `0x60001`, i.e. the stored 18-bit value `0x20001` with the found bit set).
 
 ## Deviations and M3 policies
 
@@ -132,8 +133,10 @@ than this:
    positions with the requested indicator symbol. It is not a general `prop`
    search over an arbitrary list, and it does not implement `prop`'s
    functional-argument fallback; the M3 fallback is the NIL success above.
-3. **Write protections are M3 policy.** The manual and listing show NIL/T
-   constants with `APVAL` values; they do not show a general write guard. M3 makes
+3. **Write protections are M3 policy.** The manual states the NIL/T constants
+   and their `APVAL` values (pp. 39, 68); the listing block contains PNAME/APVAL
+   indicator words and BCD names (records 100–116), but this record does not infer
+   the exact linked wiring. Neither shows a general write guard. M3 makes
    every `PNAME` immutable and locks the `APVAL` of NIL and T, returning
    `READ_ONLY=7` before capacity checks. The historical system exposes writers
    such as `define`, `deflist`, `attrib`, `cset` and `csetq`; the M3 read-only
