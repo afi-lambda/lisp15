@@ -98,8 +98,10 @@ template into the 16 DP16KD final total; the writable names (4 DP16KD) and symbo
 records (1 DP16KD) use synchronous block RAM with non-transparent reads (their read
 and write states are disjoint), so no distributed RAM is inferred. The LUT count is
 the whole design's post-mapping count; it is not decomposed by logic function.
-Post-route Fmax and programmed-memory behaviour are **not measured** at this exit;
-the synthesis record is in `docs/m3/M3-SYNTHESIS.md`.
+For this core-only synthesis record, post-route Fmax and programmed-memory behaviour
+are **not measured**; the M3Board build and recorded 22/22 board run are in
+`docs/m3/M3-HARDWARE.md`, and the core synthesis record is in
+`docs/m3/M3-SYNTHESIS.md`.
 
 M3-07: M3 has its own board top `lisp15.m3_board:M3Board` and gate `tools/m3_hw.py`;
 `wire.py`, M2Board and `m2_hw.py` are unchanged. The recorded run (22/22 checks,

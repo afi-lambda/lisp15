@@ -50,7 +50,7 @@ Tests
 
     pytest -q
 
-117 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
+118 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
 runs before every other M1 fixture. From M2 the tests are written first; see
 `docs/TDD.md`.
 

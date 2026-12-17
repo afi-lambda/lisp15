@@ -16,8 +16,10 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -186,7 +188,8 @@ def check_bitstream(path):
         path = ROOT / path
     if not path.exists():
         raise SystemExit(f"bitstream {path} does not exist")
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    raw_bytes = path.read_bytes()
+    digest = hashlib.sha256(raw_bytes).hexdigest()
     manifest = path.with_suffix(".inputs.json")
     if not manifest.exists():
         raise SystemExit(f"no manifest beside {path} (expected {manifest.name})")
@@ -224,25 +227,23 @@ def check_bitstream(path):
             "manifest_sha256": hashlib.sha256(raw).hexdigest(), "pins": pins,
             "top": record["top"], "fmax": clocks,
             "utilization": record.get("utilization", {}),
-            "raw_bytes": path.read_bytes()}
+            "raw_bytes": raw_bytes}
 
 
 def verify_and_program(bitstream_arg, program=program_bitstream,
                        board="colorlight", cable_index="1", freq="100000"):
     info = check_bitstream(bitstream_arg)
     raw = info.pop("raw_bytes")
-    loader = ROOT / "build" / (".verified-" + pathlib.Path(info["path"]).name)
-    loader.parent.mkdir(parents=True, exist_ok=True)
+    (ROOT / "build").mkdir(parents=True, exist_ok=True)
+    stage_dir = pathlib.Path(tempfile.mkdtemp(prefix=".verified-", dir=ROOT / "build"))
+    loader = stage_dir / pathlib.Path(info["path"]).name
     loader.write_bytes(raw)
     loader_key = key_for_path(loader)
     try:
         record, ok = program(loader, board=board, cable_index=cable_index,
                              freq=freq, cwd=ROOT)
     finally:
-        try:
-            loader.unlink()
-        except OSError:
-            pass
+        shutil.rmtree(stage_dir, ignore_errors=True)
     record = dict(record)
     record["artifact"] = info["path"]
     record["artifact_sha256"] = info["sha256"]

@@ -143,11 +143,11 @@
     "path": "build/m3_board.bit",
     "sha256": "f4ca307566135759e2cf2354fc912e82ab71520ece64b658adbfe7660e63d318",
     "manifest": "build/m3_board.inputs.json",
-    "manifest_sha256": "6a653292dec6536181e5caec48221fae4b334155a218f43746c05a37df7d398e",
+    "manifest_sha256": "4f329137122e0dc162af5216d35fc00671b6fdf551b1775731ce2f79ab9e09c8",
     "pins": {
-      "uart_rx": "M13",
       "uart_tx": "P11",
-      "clk": "P6"
+      "clk": "P6",
+      "uart_rx": "M13"
     },
     "top": "lisp15.m3_board:M3Board",
     "fmax": {
@@ -188,14 +188,14 @@
       "1",
       "--freq",
       "100000",
-      "build/.verified-m3_board.bit"
+      "build/.verified-mxweiw9f/m3_board.bit"
     ],
     "returncode": 0,
     "done": true,
     "tail": "Loading: [==================================================] 100.00%\nDone\nDisable configuration: DONE",
     "artifact": "build/m3_board.bit",
     "artifact_sha256": "f4ca307566135759e2cf2354fc912e82ab71520ece64b658adbfe7660e63d318",
-    "loader_file": "build/.verified-m3_board.bit",
+    "loader_file": "build/.verified-mxweiw9f/m3_board.bit",
     "loader_file_bytes": 619457
   },
   "checks": [
@@ -666,5 +666,5 @@
       }
     }
   ],
-  "seconds": 52.69
+  "seconds": 52.86
 }

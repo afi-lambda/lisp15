@@ -51,7 +51,7 @@ Result (`build/m3_board.inputs.json`, copied to `docs/m3/m3-board-manifest.json`
     TRELLIS_COMB 3598 / 24288, TRELLIS_FF 1234 / 24288, DP16KD 16 / 56, IO 3 / 197
     post-route estimate 50.296749 MHz on $glbnet$clk$TRELLIS_IO_IN
     bitstream build/m3_board.bit sha256 f4ca307566135759e2cf2354fc912e82ab71520ece64b658adbfe7660e63d318
-    manifest  sha256 6a653292dec6536181e5caec48221fae4b334155a218f43746c05a37df7d398e
+    manifest  sha256 4f329137122e0dc162af5216d35fc00671b6fdf551b1775731ce2f79ab9e09c8
 
 The 50.30 MHz figure is nextpnr's post-route estimate for this build, not a
 measured maximum board clock.
@@ -75,16 +75,18 @@ the serial port and runs the frame exchange.
 The sequence is IDENT, then 18 commands: READ_HEAP 0; CONS(7, NIL) at row 207; CAR
 and CDR of that row; CDR(NIL); READ_SYM 1; READ_NAME 1; INTERN "M3" miss and hit;
 PROPERTY_GET of absent CAR; PROPERTY_PUT insert CAR=7; PROPERTY_GET present;
-APVAL_GET NIL; APVAL_GET absent on symbol 26; APVAL_SET insert 9; APVAL_GET
-present; READ_NAME 26; READ_HEAP 207.  Two controls follow: a CONS frame with a
-corrupt checksum must answer status 1 and leave the idle snapshot unchanged, and a
-frame for wire command 0x21 (whose low five bits alias CONS) must answer status 2
-and change nothing.  A final READ_HEAP 207 checks that no delayed side effect
-occurred.  Each reply is compared as a whole (status, err, done, hp, sp, obj, q).
+APVAL_GET NIL (present NIL, 0x60000); APVAL_GET absent on symbol 26; APVAL_SET
+insert 9; APVAL_GET present; READ_NAME 26; READ_HEAP 207.  Two controls follow: a
+CONS frame with a corrupt checksum must answer status 1 and leave the idle snapshot
+unchanged, and a frame for wire command 0x21 (whose low five bits alias CONS) must
+answer status 2 and change nothing.  A final READ_HEAP 207 checks that the channel
+still answers and that the observed row and heap pointer are unchanged; it does not
+prove that no delayed side effect occurred elsewhere.  Each reply is compared as a
+whole (status, err, done, hp, sp, obj, q).
 
 Recorded result (2026-12-17, `/dev/serial/by-id/usb-FTDI_Dual_RS232-HS-if01-port0`):
 
-    board: ok (22/22 checks), 52.69 s
+    board: ok (22/22 checks), 52.86 s
     programming: openFPGALoader Done, returncode 0, artifact sha256 above
     verdict: docs/m3/m3-board-verdict.json
 

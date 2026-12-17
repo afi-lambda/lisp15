@@ -192,3 +192,39 @@ def test_m3_board_retained_record_matches_its_manifest():
     assert verdict["bitstream"]["sha256"] == bit_sha
     assert verdict["program"]["done"] is True and verdict["program"]["returncode"] == 0
     assert hashlib.sha256(manifest_raw).hexdigest() == verdict["bitstream"]["manifest_sha256"]
+
+
+def test_m3_hw_binds_reported_sha_to_the_bytes_given_to_the_loader(tmp_path):
+    """M3HW-05 - the reported artifact hash is the hash of the programmed bytes
+    Claims: verify_and_program hands the injected loader a private .bit file outside the artifact path, its bytes hash to the reported artifact_sha256, and the staging directory is removed afterwards
+    """
+    import hashlib
+    import json
+    import m3_hw
+
+    raw = b"M3-BOARD-TEST-IMAGE\x00\x01"
+    bit = tmp_path / "fake.bit"
+    bit.write_bytes(raw)
+    manifest = tmp_path / "fake.inputs.json"
+    manifest.write_text(json.dumps({
+        "top": "lisp15.m3_board:M3Board",
+        "pins": {"clk": "P6", "uart_tx": "P11", "uart_rx": "M13"},
+        "fmax": {"$glbnet$clk$TRELLIS_IO_IN": {"achieved_mhz": 50.0,
+                                              "constraint_mhz": 25}},
+        "files": {"fake.bit": hashlib.sha256(raw).hexdigest()},
+    }))
+    seen = {}
+
+    def fake_program(path, **kwargs):
+        seen["path"] = path
+        seen["sha"] = hashlib.sha256(path.read_bytes()).hexdigest()
+        return {"cmd": [], "returncode": 0, "done": True}, True
+
+    info, record, ok = m3_hw.verify_and_program(str(bit), program=fake_program)
+    assert ok is True
+    assert record["artifact_sha256"] == hashlib.sha256(raw).hexdigest()
+    assert seen["sha"] == record["artifact_sha256"]
+    assert seen["path"].suffix == ".bit"
+    assert seen["path"].resolve() != bit.resolve()
+    assert seen["path"].parent.name.startswith(".verified-")
+    assert not seen["path"].exists() and not seen["path"].parent.exists()

@@ -1,9 +1,9 @@
 {
   "top": "lisp15.m3_board:M3Board",
   "pins": {
-    "uart_rx": "M13",
     "uart_tx": "P11",
-    "clk": "P6"
+    "clk": "P6",
+    "uart_rx": "M13"
   },
   "freq_mhz": 25.0,
   "seed": "1",
@@ -80,7 +80,7 @@
     "m3_board.yosys.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "m3_board.config": "63b6a1d98019c15fc5537299ad835c718eabd6bde6a9b1d4d699e47a932316ad",
     "m3_board.report.json": "abfdcfe06e933ca43b1990b9dbcb34636d79f2fa013c16f50f019f10735dd741",
-    "m3_board.nextpnr.log": "5df433c78b4ec8c1478289ec293654d7e6b6b38a78c2c9672dca8d8571e927e2",
+    "m3_board.nextpnr.log": "4858858cbff214c4e2770f4b6c49d568d99e7f63de9e24430c7eff66c264d6e5",
     "m3_board.ecppack.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "m3_board.bit": "f4ca307566135759e2cf2354fc912e82ab71520ece64b658adbfe7660e63d318"
   }
