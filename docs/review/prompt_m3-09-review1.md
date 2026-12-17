@@ -1,0 +1,7 @@
+Review PR #10 (branch feat/m3-09-history, head 9ac8466, base main f87f195) in lisp15. It closes M3-09: adds docs/m3/M3-HISTORY.md with citations to the 1962 LISP 1.5 manual section 7.3 (printed pp. 39-41), Appendix A (pp. 56-60), Appendix B (pp. 70-72) and the reconstructed "Bonnie's Birthday Assembly" lisp15.lst addresses/records (NIL/T PLISTs 77640-77653 records 100-116, PROP 010011 record 4511, GET 011771 record 5592, ATTRIB 010134 record 4613, INTERN 06421 record 3658), plus explicit M3 deviations. Also adds tests/test_m3_spec.py::test_m3_09_history_citations_are_recorded (red-first: failed missing file before writing), updates M3-SPEC.md/m3-spec.json M3-09 claim/status, README inventory (110 tests), render_m3 panel text and regenerated docs/arch/m3-symbols.svg, and docs/review/NOTES.md.
+
+Attached: full diff f87f195..9ac8466 and current docs/m3/M3-HISTORY.md, docs/m3/M3-SPEC.md, docs/m3/m3-spec.json, tests/test_m3_spec.py, tools/render_m3.py, README.md, docs/review/NOTES.md.
+
+Gates at 9ac8466 from empty build/: 9 panels reproduce committed bytes and 30/30 named mutation claims fail when broken; 110 tests passed; m3_spec --require-manifest ok (10 claims); m3_fixtures ok (11 fixtures); contract complete; inventory 110; M1 frozen identical.
+
+Review critically: are the historical citations accurate and honestly bounded (no overclaim of manual/listing behavior, deviations complete, page/address citations correct)? Does closing M3-09 meet the claim? Any blocker to merge? Please give merge or exact blockers.

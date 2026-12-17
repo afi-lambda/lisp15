@@ -3,7 +3,7 @@
   "version": "0.1",
   "date": "2026-12-16",
   "status": "implemented-in-simulation",
-  "status_note": "The RTL exists as lisp15.m3.M3 and passes M3SIM-01..11 in Amaranth simulation; the emitted Verilog runs the named subset in the independent Verilator gate tools/gate_m3_sim.sh (intern miss/hit, raw readback, lookup beyond first pair, present NIL vs miss, insert, replace, protected refusal, input retarget while busy). Synthesis is checked from build/m3_synth.inputs by tools/m3_spec.py --require-manifest. No M3 board build or board verdict exists; M2Board/wire.py/m2_hw.py are untouched. Historical Appendix B citations are still pending (M3-09).",
+  "status_note": "The RTL exists as lisp15.m3.M3 and passes M3SIM-01..11 in Amaranth simulation; the emitted Verilog runs the named subset in the independent Verilator gate tools/gate_m3_sim.sh (intern miss/hit, raw readback, lookup beyond first pair, present NIL vs miss, insert, replace, protected refusal, input retarget while busy). Synthesis is checked from build/m3_synth.inputs by tools/m3_spec.py --require-manifest. No M3 board build or board verdict exists; M2Board/wire.py/m2_hw.py are untouched. Historical Appendix B and reconstructed-listing citations are recorded in docs/m3/M3-HISTORY.md (M3-09).",
   "claims": [
     {
       "id": "M3-01",
@@ -126,8 +126,8 @@
       "id": "M3-09",
       "kind": "commitment",
       "source": "docs/m3/M3-SPEC.md",
-      "statement": "The 1962 manual Appendix B and reconstructed listing citations for the symbol/property profile are not yet recorded",
-      "checked_by": "docs/m3/M3-HISTORY.md (to be written before M4)"
+      "statement": "The 1962 manual Appendix B and reconstructed listing citations for the symbol/property profile are recorded in docs/m3/M3-HISTORY.md, including the M3 deviations from the historical profile",
+      "checked_by": "docs/m3/M3-HISTORY.md"
     },
     {
       "id": "M3-10",

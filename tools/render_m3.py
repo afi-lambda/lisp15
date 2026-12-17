@@ -98,7 +98,7 @@ def main():
                           spec_by["M3-06"]["value"]["DP16KD"],
                           spec_by["M3-06"]["value"]["TRELLIS_DPR16X4"]),
                        11, d.MUTED))
-    body.append(d.text(30, 655, "Not run on the board; 1962 Appendix B citations pending (M3-09)",
+    body.append(d.text(30, 655, "Not run on the board; Appendix B and listing citations in docs/m3/M3-HISTORY.md (M3-09)",
                        11, d.MUTED))
 
     path = os.path.join(OUT, "m3-symbols.svg")

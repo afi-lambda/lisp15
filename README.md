@@ -25,6 +25,9 @@ Documents
   policy and measured resource record, validated by `tools/m3_spec.py --check`
 - `docs/m3/M3-FIXTURES.md` and `docs/m3/m3-fixtures.json`, the M3SIM fixture table,
   validated by `tools/m3_fixtures.py --check`
+- `docs/m3/M3-HISTORY.md`, the M3-09 historical citations for the symbol/property
+  profile (1962 manual §7.3, Appendix A, Appendix B; reconstructed "Bonnie's Birthday
+  Assembly" listing) and the listed M3 deviations
 - `docs/TDD.md`, the test-first rule for M2 onward
 - `docs/arch/`, generated figures, their contract, how to regenerate them
 - `docs/review/` review transcripts, notes, acceptance hashes
@@ -44,7 +47,7 @@ Tests
 
     pytest -q
 
-109 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
+110 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
 runs before every other M1 fixture. From M2 the tests are written first; see
 `docs/TDD.md`.
 
