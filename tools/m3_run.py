@@ -25,6 +25,7 @@ class Machine:
         if image is None:
             image = boot.build_boot()
         self.dut = cls(image)
+        self.collisions = []
         if hp is not None:
             self.dut.hp = Signal(13, init=hp)
         if s is not None:
@@ -57,6 +58,8 @@ class Machine:
                     await ctx.delay(1e-9)
                     for name in REGIONS:
                         reg = getattr(dut, name)
+                        if ctx.get(reg.r_en) and ctx.get(reg.w_en):
+                            self.collisions.append((name, step["cmd"]))
                         if ctx.get(reg.w_en):
                             writes.append((name, ctx.get(reg.w_addr), ctx.get(reg.w_data)))
                     await ctx.tick()

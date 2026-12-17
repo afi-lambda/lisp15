@@ -532,3 +532,49 @@ def test_m3_intern_rejects_a_malformed_name_packet():
         assert got["err"] == ERR_INVALID, got
         assert got["q"] == PRIME_Q and got["obj"] == PRIME_OBJ, got
         assert got["writes"] == [], got
+
+
+def test_m3_names_and_syms_request_block_ram():
+    """M3BRAM-01 - names and syms opt into block RAM with non-transparent reads
+    Claims: M3 configures names and syms with ram_style block and a non-transparent sync read port; M2's default regions stay on the legacy path
+    """
+    from lisp15.m1 import M1, M2
+    from lisp15.m3 import M3
+
+    m3 = M3()
+    for reg in (m3.names, m3.syms):
+        assert reg.ram_style == "block", reg
+        assert reg.read_transparent is False, reg
+    m1 = M1()
+    m2 = M2()
+    for mach in (m1, m2):
+        for reg in (mach.names, mach.syms):
+            assert reg.ram_style is None, reg
+            assert reg.read_transparent is True, reg
+
+
+def test_m3_names_and_syms_never_read_and_write_in_the_same_cycle():
+    """M3BRAM-02 - non-transparent reads are safe because names/syms never collide
+    Claims: across an intern miss that reads and then publishes names and syms, an intern hit, property gets, and property insert, no cycle asserts r_en and w_en together on names or syms
+    """
+    CAR_IND = 0x20008
+    # INTERN packets use pack_request for representative names/writes
+    script = [
+        pack_request("A"),
+        pack_request("B"),
+        pack_request("ABCDEFGHIJKLMNOP"),
+        pack_request("A"),
+        {"cmd": CMD_PROPERTY_GET, "a": 0x20008, "b": 0x20002},
+        {"cmd": CMD_PROPERTY_PUT, "a": NIL, "b": CAR_IND, "din": 7},
+        {"cmd": CMD_PROPERTY_PUT, "a": NIL, "b": CAR_IND, "din": 9},
+        {"cmd": CMD_APVAL_GET, "a": 0x20008},
+        {"cmd": CMD_APVAL_SET, "a": 0x20008, "din": 11},
+    ]
+    mach = Machine()
+    got = mach.run(script)
+    assert len(got) == len(script)
+    assert got[5]["err"] == ERR_OK and got[5]["q"] == 7 and got[5]["hp"] == 233, got[5]
+    assert ("syms", 0) in [w[:2] for w in got[5]["writes"]], got[5]["writes"]
+    assert got[6]["err"] == ERR_OK and got[6]["q"] == 9 and got[6]["hp"] == 233, got[6]
+    assert len(got[6]["writes"]) == 1 and got[6]["writes"][0][:2] == ("heap", 232), got[6]["writes"]
+    assert [c for c in mach.collisions if c[0] in ("names", "syms")] == [], mach.collisions

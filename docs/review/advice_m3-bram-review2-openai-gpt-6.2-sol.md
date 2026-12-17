@@ -1,0 +1,7 @@
+<!-- model: openai/gpt-6.2-sol | 2026-12-17 18:15 | usage {"prompt_tokens": 14032, "completion_tokens": 331, "total_tokens": 14363, "cost": 0.0383885, "is_byok": false, "prompt_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 14029, "audio_tokens": 0, "video_tokens": 0}, "cost_details": {"upstream_inference_cost": 0.0383885, "upstream_inference_prompt_cost": 0.0350785, "upstream_inference_completions_cost": 0.00331}, "completion_tokens_details": {"reasoning_tokens": 142, "image_tokens": 0, "audio_tokens": 0}} -->
+
+**PR #11 can merge at `c607b03`. No remaining review blockers.**
+
+M3BRAM-02 now exercises both `PROPERTY_PUT` paths that the previous test missed. The first `NIL`/`CAR` PUT succeeds, returns `7`, advances `hp` to `233`, and writes `syms` slot `0`. The second succeeds, returns `9`, leaves `hp` at `233`, and writes only heap row `232`, ruling out a symbol-record rewrite. The collision assertion is correctly scoped to `names` and `syms`, the two regions whose RAM mode changed.
+
+All 14 `test_m3.py` tests passed at the new head as reported. I did not rerun the full clean-build gates; the prior RTL and synthesis review still applies because the RTL is unchanged. Any required head CI checks remain the normal merge condition.

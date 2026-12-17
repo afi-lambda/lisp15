@@ -41,6 +41,13 @@ class M3(M2):
 
     def __init__(self, image=None):
         super().__init__(image)
+        # M3 writes names and syms; keep them in synchronous block RAM and use
+        # non-transparent reads (the FSM reads and writes in disjoint states).
+        # Opting in on this instance leaves M1/M2 on the legacy path.
+        self.names.ram_style = "block"
+        self.names.read_transparent = False
+        self.syms.ram_style = "block"
+        self.syms.read_transparent = False
         self.s_count = Signal(10, init=len(self.image.symbols))
         if self.EXPOSE_RAM:
             self.dbg_heap_we = Signal()

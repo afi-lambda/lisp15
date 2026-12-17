@@ -91,13 +91,14 @@ replacement, a protected refusal, and an input-retarget attempt while busy, plus
 live update value in M3; the function indicators are ordinary symbols.
 
 M3-06 is the synthesis record measured by `tools/synth_m3.py` (LFE5U-25F):
-10220 cells, 7050 LUT4, 715 TRELLIS_FF, 11 DP16KD, 0 PDPW16KD and 1440
+3558 cells, 2170 LUT4, 830 TRELLIS_FF, 16 DP16KD, 0 PDPW16KD and 0
 TRELLIS_DPR16X4. The heap maps to 8 DP16KD and the stack maps through the PDPW16KD
-template into the 11 DP16KD final total; the writable names and symbol stores map to
-distributed RAM, so the earlier ~16 EBR estimate is not what the mapper produced and
-the LUT count is not decomposed by logic function. Post-route Fmax and
-programmed-memory behaviour are **not measured** at this exit; the synthesis record is
-in `docs/m3/M3-SYNTHESIS.md`.
+template into the 16 DP16KD final total; the writable names (4 DP16KD) and symbol
+records (1 DP16KD) use synchronous block RAM with non-transparent reads (their read
+and write states are disjoint), so no distributed RAM is inferred. The LUT count is
+the whole design's post-mapping count; it is not decomposed by logic function.
+Post-route Fmax and programmed-memory behaviour are **not measured** at this exit;
+the synthesis record is in `docs/m3/M3-SYNTHESIS.md`.
 
 M3-07: the board is deferred. `wire.py`, M2Board and `m2_hw.py` are unchanged, no
 M3 bitstream was loaded and no board rerun is M3 evidence. M3-08: M3 requires

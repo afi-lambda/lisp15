@@ -1,38 +1,41 @@
 # M3 synthesis record
 
-Measured 2026-12-16 with `PYTHONPATH=src .venv/bin/python tools/synth_m3.py`
+Measured 2026-12-17 with `PYTHONPATH=src .venv/bin/python tools/synth_m3.py`
 (Yosys 0.52 git fee39a32, script `read_verilog build/m3.v; synth_ecp5 -top top; stat`;
 LFE5U-25F target).
 
 | item | measured |
 |---|---:|
-| cells | 10220 |
-| LUT4 | 7050 |
-| TRELLIS_FF | 715 |
-| DP16KD | 11 |
+| cells | 3558 |
+| LUT4 | 2170 |
+| TRELLIS_FF | 830 |
+| DP16KD | 16 |
 | PDPW16KD | 0 |
-| TRELLIS_DPR16X4 | 1440 |
-| CCU2C | 146 |
-| PFUMX | 751 |
-| L6MUX21 | 99 |
+| TRELLIS_DPR16X4 | 0 |
+| CCU2C | 143 |
+| PFUMX | 295 |
+| L6MUX21 | 96 |
 | $scopeinfo | 8 |
 
-The rows sum to the printed total 10220 (the last 8 are Yosys scope markers, not
+The rows sum to the printed total 3558 (the last 8 are Yosys scope markers, not
 hardware cells).
 
 Memory mapping from the Yosys log: heap -> 8 DP16KD, stack -> mapped through the
-PDPW16KD template and present in the final statistics as 3 more DP16KD (final total 11
-DP16KD, 0 PDPW16KD), names and syms -> distributed RAM (`TRELLIS_DPR16X4`; 1440 cells =
-92160 bits, matching 512x144 names + 512x36 symbol records). The ~16 EBR estimate in
-the M3 plan is not what the mapper chose. The LUT count is the whole design's
-post-mapping count; it is not decomposed by logic function, and no claim is made that
-the packet/FSM logic dominates it.
+PDPW16KD template and present in the final statistics as 3 more DP16KD, names -> 4
+DP16KD (512x144 as four 512x36 lanes), syms -> 1 DP16KD (512x36); final total 16
+DP16KD, 0 PDPW16KD and no distributed RAM. M3 opts names and syms into block RAM
+(`ram_style="block"`) with non-transparent synchronous reads: their read and write
+states are disjoint, so the transparent write-through bypass is not needed and
+`memory_dff` can merge the output register into the block RAM. M1/M2 keep the legacy
+region path. The LUT count is the whole design's post-mapping count; it is not
+decomposed by logic function. Post-route Fmax and programmed-memory behaviour are
+not measured at this exit.
 
 Provenance at measurement time:
 
-    build/m3.v              44748d68dee18dc9c6e6be8c3bc4dfb00b0412aa77cedc6e2aaadf8d214da632
-    build/m3_synth.log      ebde347f61cc0e354e3428457aac239fa48d665023ada75d3f4699aced66b4d6
-    build/m3_synth.inputs   37e623062265ee665208fd963050d719a79b0e7dcda978ae091dc97ca457a8fb
+    build/m3.v              639ffac7539f8f77a57d188d7debe6017f8e004850c314130306ff79b770fc96
+    build/m3_synth.log      d78be1086968740af08228789c6dd8b79dcaece692f045ea4a72654637e8ba6a
+    build/m3_synth.inputs   ec46d7ae72e6e1bff21fa69edd6a50ab141d2ef96a993c54737cf4c65d672a55
     (manifest sha256; the manifest's own files map is authoritative;
     `tools/m3_spec.py --check --require-manifest` verifies header, parsed stats,
     source set and artifact digests)
