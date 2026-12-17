@@ -2,8 +2,8 @@
   "title": "M3 \u2014 symbols and properties",
   "version": "0.1",
   "date": "2026-12-16",
-  "status": "implemented-in-simulation",
-  "status_note": "The RTL exists as lisp15.m3.M3 and passes M3SIM-01..11 in Amaranth simulation; the emitted Verilog runs the named subset in the independent Verilator gate tools/gate_m3_sim.sh (intern miss/hit, raw readback, lookup beyond first pair, present NIL vs miss, insert, replace, protected refusal, input retarget while busy). Synthesis is checked from build/m3_synth.inputs by tools/m3_spec.py --require-manifest. No M3 board build or board verdict exists; M2Board/wire.py/m2_hw.py are untouched. Historical Appendix B and reconstructed-listing citations are recorded in docs/m3/M3-HISTORY.md (M3-09).",
+  "status": "implemented",
+  "status_note": "The RTL exists as lisp15.m3.M3 and passes M3SIM-01..11 in Amaranth simulation; the emitted Verilog runs the named subset in the independent Verilator gate tools/gate_m3_sim.sh (intern miss/hit, raw readback, lookup beyond first pair, present NIL vs miss, insert, replace, protected refusal, input retarget while busy). Synthesis is checked from build/m3_synth.inputs by tools/m3_spec.py --require-manifest. The M3 board top lisp15.m3_board:M3Board runs over the same framed serial channel and pins as M2 and passed the recorded 22/22 hardware gate (docs/m3/M3-HARDWARE.md; bitstream sha256 f4ca3075...; 50.30 MHz post-route estimate); M2Board/wire.py/m2_hw.py are untouched. Historical Appendix B and reconstructed-listing citations are recorded in docs/m3/M3-HISTORY.md (M3-09).",
   "claims": [
     {
       "id": "M3-01",
@@ -111,9 +111,9 @@
     {
       "id": "M3-07",
       "kind": "decision",
-      "source": "M2 hardware acceptance; docs/m2/M2-HARDWARE.md",
-      "statement": "M3 leaves M2Board, wire.py, the 21/30-byte framing and m2_hw.py untouched and makes no board claim; the board is a later integration milestone",
-      "revisit_at": "first M3-capable board build"
+      "source": "M3 board run; docs/m3/M3-HARDWARE.md; docs/m2/M2-HARDWARE.md",
+      "statement": "M3 adds its own board top lisp15.m3_board:M3Board and tools/m3_hw.py while leaving M2Board, wire.py, the 21/30-byte framing and m2_hw.py untouched; the M3 board run is recorded in docs/m3/M3-HARDWARE.md (22/22 checks)",
+      "revisit_at": "M3 board run recorded (2026-12-17); revisit on protocol change"
     },
     {
       "id": "M3-08",

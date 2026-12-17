@@ -5,8 +5,8 @@ Target: Colorlight 5A-75B, Lattice ECP5 LFE5U-25F, Amaranth 0.5.8.
 Status: M0 v1.2 and its 18-bit revision M0-R2 accepted; M1 re-encoded at 18 bits,
 simulated and accepted at Level 2. M2 (CAR, CDR) implemented in simulation and run on
 the 5A-75B over its serial channel (`docs/m2/M2-HARDWARE.md`). M3 (symbols and
-properties) implemented in simulation and synthesis only (`docs/m3/M3-SPEC.md`); no
-M3 board build exists. No evaluator yet.
+properties) implemented; its board top `M3Board` ran 22/22 hardware checks over the
+same serial channel (`docs/m3/M3-HARDWARE.md`). No evaluator yet.
 
 Documents
 
@@ -28,6 +28,8 @@ Documents
 - `docs/m3/M3-HISTORY.md`, the M3-09 historical citations for the symbol/property
   profile (1962 manual §7.3, Appendix A, Appendix B; reconstructed "Bonnie's Birthday
   Assembly" listing) and the listed M3 deviations
+- `docs/m3/M3-HARDWARE.md`, the M3 board channel and recorded run, with retained
+  `m3-board-manifest.json` and `m3-board-verdict.json`
 - `docs/TDD.md`, the test-first rule for M2 onward
 - `docs/arch/`, generated figures, their contract, how to regenerate them
 - `docs/review/` review transcripts, notes, acceptance hashes
@@ -42,12 +44,13 @@ Code
     src/lisp15/wire.py      the board's frame constants and pure builders/parsers
     src/lisp15/board.py     M2Bench, M2Board (pins), EchoTop
     src/lisp15/m3.py        M3: symbols, properties, APVAL, M3Probe
+    src/lisp15/m3_board.py  M3Bench, M3Board (pins), M3ByteTop
 
 Tests
 
     pytest -q
 
-113 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
+117 tests. `tests/test_m1.py::test_heap_05_first` is the M1 precondition and
 runs before every other M1 fixture. From M2 the tests are written first; see
 `docs/TDD.md`.
 
@@ -129,10 +132,10 @@ changes nothing is reported as such, not as a kill. It is a floor, not a proof.
 The eighth figure is the M2 dispatch panel: it takes its head-line from the spec's
 own `status`, so it says on its face that M2 is implemented and its board smoke test is
 recorded (`docs/m2/M2-HARDWARE.md`). The ninth is the M3 symbols-and-properties panel,
-drawn from `docs/m3/m3-fixtures.json` and the M3 spec: it states implemented in simulation
-with the board deferred and the measured synthesis counts; its guard and lookup
-annotations are derived from the fixture table, and the M3 tests carry their own
-transcribed literals.
+drawn from `docs/m3/m3-fixtures.json` and the M3 spec: it states implemented with the
+board 22/22 result and the measured synthesis counts; its guard and lookup annotations
+are derived from the fixture table, and the M3 tests carry their own transcribed
+literals.
 
 The numbers, words and verdicts in them come from `tools/figures_model.py`, which
 asserts them against the module, the boot image and the mapped netlist before

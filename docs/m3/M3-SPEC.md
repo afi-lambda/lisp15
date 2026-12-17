@@ -2,12 +2,13 @@
 
 Version 0.1, 2026-12-16. Machine-readable twin: `m3-spec.json`. Validator:
 `tools/m3_spec.py --check` (with `--require-manifest` the synthesis manifest is
-enforced). Status: **implemented in simulation** — `lisp15.m3.M3` passes M3SIM-01..11
-in Amaranth simulation; the emitted Verilog runs the named subset in the independent
-Verilator gate `tools/gate_m3_sim.sh` (an emitted-RTL simulation, not a mapped-memory
-test); synthesis is measured by `tools/synth_m3.py` and checked from
-`build/m3_synth.inputs`. There is no M3 board build or board verdict: M2Board,
-`wire.py` and `m2_hw.py` are untouched.
+enforced). Status: **implemented** — `lisp15.m3.M3` passes M3SIM-01..11 in Amaranth
+simulation; the emitted Verilog runs the named subset in the independent Verilator
+gate `tools/gate_m3_sim.sh` (an emitted-RTL simulation, not a mapped-memory test);
+synthesis is measured by `tools/synth_m3.py` and checked from `build/m3_synth.inputs`.
+The M3 board top `lisp15.m3_board:M3Board` passed a recorded 22/22 hardware gate over
+the framed serial channel (`docs/m3/M3-HARDWARE.md`); M2Board, `wire.py` and
+`m2_hw.py` are untouched and the M3 board lives in `src/lisp15/m3_board.py`.
 
 This file fixes what M3 adds without an evaluator: symbols interned and inspected
 by harness commands, property lists, APVAL, and write protection.
@@ -100,8 +101,11 @@ the whole design's post-mapping count; it is not decomposed by logic function.
 Post-route Fmax and programmed-memory behaviour are **not measured** at this exit;
 the synthesis record is in `docs/m3/M3-SYNTHESIS.md`.
 
-M3-07: the board is deferred. `wire.py`, M2Board and `m2_hw.py` are unchanged, no
-M3 bitstream was loaded and no board rerun is M3 evidence. M3-08: M3 requires
+M3-07: M3 has its own board top `lisp15.m3_board:M3Board` and gate `tools/m3_hw.py`;
+`wire.py`, M2Board and `m2_hw.py` are unchanged. The recorded run (22/22 checks,
+bitstream sha256 `f4ca3075...`, 50.30 MHz post-route estimate at the 25 MHz
+constraint) is retained in `docs/m3/M3-HARDWARE.md`, `m3-board-manifest.json` and
+`m3-board-verdict.json`. M3-08: M3 requires
 fresh elaboration/configuration for a clean image; resetting the FSM, `hp` and
 `S` does not restore RAM, so no warm reset is advertised. M3-09: the 1962 manual
 Appendix B / Appendix A property-list and the reconstructed "Bonnie's Birthday

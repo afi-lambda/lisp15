@@ -34,8 +34,8 @@ not measured at this exit.
 Provenance at measurement time:
 
     build/m3.v              639ffac7539f8f77a57d188d7debe6017f8e004850c314130306ff79b770fc96
-    build/m3_synth.log      d78be1086968740af08228789c6dd8b79dcaece692f045ea4a72654637e8ba6a
-    build/m3_synth.inputs   ec46d7ae72e6e1bff21fa69edd6a50ab141d2ef96a993c54737cf4c65d672a55
+    build/m3_synth.log      2079d5884057bd3aff0f485d2a11ed1b0f140a2c8f3c78f5d195a4e9d6308e68
+    build/m3_synth.inputs   7517d5c6d343fd384c1b82b1df3bf8e16ee8550d70caeb6205be1a334936aeed
     (manifest sha256; the manifest's own files map is authoritative;
     `tools/m3_spec.py --check --require-manifest` verifies header, parsed stats,
     source set and artifact digests)

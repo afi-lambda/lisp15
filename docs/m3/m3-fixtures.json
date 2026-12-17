@@ -1,6 +1,6 @@
 {
   "title": "M3 fixture table: symbols and properties",
-  "status": "implemented-in-simulation",
+  "status": "implemented",
   "commands": {
     "INTERN": 18,
     "PROPERTY_GET": 19,

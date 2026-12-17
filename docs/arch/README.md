@@ -19,7 +19,7 @@ table, the boot image contents, the port list — is generated text, produced by
 | `m1-legality.svg` | the same verdicts as sixteen rows you can quote | `tools/render_legality.py` |
 | `m1-traces.svg` | a successful and a refused command on the same clock ruler | `tools/render_traces.py` |
 | `m2-dispatch.svg` | M2: the operand space and what CAR and CDR do with each class, built in simulation; board smoke test recorded | `tools/render_m2.py` |
-| `m3-symbols.svg` | M3: intern and PNAME/property rows, insert versus replace, guards and priority, from the fixture table; simulation only, board deferred | `tools/render_m3.py` |
+| `m3-symbols.svg` | M3: intern and PNAME/property rows, insert versus replace, guards and priority, from the fixture table; simulation, synthesis and recorded board run | `tools/render_m3.py` |
 
 Read them in that order. The floor plan gives the reader somewhere to put a
 fact; the word plane says which words may name something in it; the boot figure
