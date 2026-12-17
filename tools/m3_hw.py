@@ -236,10 +236,10 @@ def verify_and_program(bitstream_arg, program=program_bitstream,
     raw = info.pop("raw_bytes")
     (ROOT / "build").mkdir(parents=True, exist_ok=True)
     stage_dir = pathlib.Path(tempfile.mkdtemp(prefix=".verified-", dir=ROOT / "build"))
-    loader = stage_dir / pathlib.Path(info["path"]).name
-    loader.write_bytes(raw)
-    loader_key = key_for_path(loader)
     try:
+        loader = stage_dir / pathlib.Path(info["path"]).name
+        loader.write_bytes(raw)
+        loader_key = key_for_path(loader)
         record, ok = program(loader, board=board, cable_index=cable_index,
                              freq=freq, cwd=ROOT)
     finally:

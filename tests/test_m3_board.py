@@ -196,10 +196,11 @@ def test_m3_board_retained_record_matches_its_manifest():
 
 def test_m3_hw_binds_reported_sha_to_the_bytes_given_to_the_loader(tmp_path):
     """M3HW-05 - the reported artifact hash is the hash of the programmed bytes
-    Claims: verify_and_program hands the injected loader a private .bit file outside the artifact path, its bytes hash to the reported artifact_sha256, and the staging directory is removed afterwards
+    Claims: check_bitstream reads the source bitstream exactly once; verify_and_program hands the injected loader a private .bit file outside the artifact path, its bytes hash to the reported artifact_sha256, and the staging directory is removed afterwards
     """
     import hashlib
     import json
+    import pathlib
     import m3_hw
 
     raw = b"M3-BOARD-TEST-IMAGE\x00\x01"
@@ -220,7 +221,20 @@ def test_m3_hw_binds_reported_sha_to_the_bytes_given_to_the_loader(tmp_path):
         seen["sha"] = hashlib.sha256(path.read_bytes()).hexdigest()
         return {"cmd": [], "returncode": 0, "done": True}, True
 
-    info, record, ok = m3_hw.verify_and_program(str(bit), program=fake_program)
+    original = pathlib.Path.read_bytes
+    reads = {"source": 0}
+
+    def counting_read(self):
+        if self.resolve() == bit.resolve():
+            reads["source"] += 1
+        return original(self)
+
+    pathlib.Path.read_bytes = counting_read
+    try:
+        info, record, ok = m3_hw.verify_and_program(str(bit), program=fake_program)
+    finally:
+        pathlib.Path.read_bytes = original
+    assert reads["source"] == 1, reads
     assert ok is True
     assert record["artifact_sha256"] == hashlib.sha256(raw).hexdigest()
     assert seen["sha"] == record["artifact_sha256"]
