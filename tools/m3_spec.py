@@ -103,7 +103,7 @@ def check_kinds(spec):
             assert c.get("checked_by"), c["id"]
         if c["kind"] == "decision":
             assert c.get("revisit_at"), c["id"]
-    assert spec["status"] == "implemented-in-simulation"
+    assert spec["status"] == "implemented"
     assert hasattr(m3, "M3") and m3.M3().cmd.shape().width == 5
     return True
 

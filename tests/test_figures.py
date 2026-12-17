@@ -876,7 +876,7 @@ def test_trace_markers_sit_on_the_sampled_events():
 
 def test_m3_panel_prints_its_claims():
     """FIG-18 - the M3 panel prints the fixture table's values
-    Claims: the M3 panel states implemented-in-simulation with the board deferred, the intern fixture's q 0x2001A / hp 210 / S 27 / record 0x201a01a / plist 0x100d0, rows 207..209, insert hp 209, replace one heap write on row 208, and guard errors 7, 4 before 7 and 6 before 1
+    Claims: the M3 panel states implemented with board 22/22, the intern fixture's q 0x2001A / hp 210 / S 27 / record 0x201a01a / plist 0x100d0, rows 207..209, insert hp 209, replace one heap write on row 208, and guard errors 7, 4 before 7 and 6 before 1
     """
     import json
     root = ET.fromstring(svg("m3-symbols.svg"))
@@ -887,13 +887,14 @@ def test_m3_panel_prints_its_claims():
     by = {fx["id"]: fx for fx in table["fixtures"]}
     q = by["M3SIM-03"]["cases"][0]["q"]
     assert q == "0x2001A"
-    for needle in ("M3 — symbols and properties", "implemented-in-simulation",
-                   "board deferred", "q = " + q, "hp 210, S 27", "0x201a01a",
+    for needle in ("M3 — symbols and properties", "status: implemented",
+                   "board 22/22 (docs/m3/M3-HARDWARE.md)", "q = " + q, "hp 210, S 27", "0x201a01a",
                    "0x100d0", "rows 207, 208", "hp 209",
                    "one heap write on row 208", "err 7", "err 4 before err 7",
                    "INTERN miss at S=512 -> err 6 before heap err 1",
                    "present NIL -> 0x60000; miss -> 0x20000",
-                   "16 DP16KD", "0 TRELLIS_DPR16X4 (names/syms block RAM)"):
+                   "16 DP16KD", "0 TRELLIS_DPR16X4 (names/syms block RAM)",
+                   "Board 22/22 checks (docs/m3/M3-HARDWARE.md)"):
         assert needle in words, needle
     # the mutation sweep breaks the hp/S claim and this test must notice
     assert "hp 211" not in words

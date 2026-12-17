@@ -50,7 +50,7 @@ def main():
     miss_nil = look[("NIL", "CAR")]
 
     body = d.head(W, H, "M3 — symbols and properties",
-                  f"status: {spec['status']}; board deferred (M3-07)")
+                  f"status: {spec['status']}; board 22/22 (docs/m3/M3-HARDWARE.md)")
     body.append(d.text(30, 92, 'INTERN "A": q = %s, hp %d, S %d; record %s; plist %s'
                        % (intern["q"], intern["hp"], intern["s"],
                           intern["record"], "0x100d0"), 13, INK, mono=True))
@@ -98,7 +98,7 @@ def main():
                           spec_by["M3-06"]["value"]["DP16KD"],
                           spec_by["M3-06"]["value"]["TRELLIS_DPR16X4"]),
                        11, d.MUTED))
-    body.append(d.text(30, 655, "Not run on the board; Appendix B and listing citations in docs/m3/M3-HISTORY.md (M3-09)",
+    body.append(d.text(30, 655, "Board 22/22 checks (docs/m3/M3-HARDWARE.md); Appendix B and listing citations (M3-09)",
                        11, d.MUTED))
 
     path = os.path.join(OUT, "m3-symbols.svg")

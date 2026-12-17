@@ -1,0 +1,670 @@
+{
+  "mode": "board",
+  "ok": true,
+  "derived": {
+    "rows": [
+      {
+        "err": 0,
+        "hp": 207,
+        "sp": 0,
+        "obj": 0,
+        "q": 17180131406
+      },
+      {
+        "err": 0,
+        "hp": 208,
+        "sp": 0,
+        "obj": 65743,
+        "q": 17180131406
+      },
+      {
+        "err": 0,
+        "hp": 208,
+        "sp": 0,
+        "obj": 65743,
+        "q": 7
+      },
+      {
+        "err": 0,
+        "hp": 208,
+        "sp": 0,
+        "obj": 65743,
+        "q": 131072
+      },
+      {
+        "err": 0,
+        "hp": 208,
+        "sp": 0,
+        "obj": 65743,
+        "q": 65539
+      },
+      {
+        "err": 0,
+        "hp": 208,
+        "sp": 0,
+        "obj": 65743,
+        "q": 33558529
+      },
+      {
+        "err": 0,
+        "hp": 208,
+        "sp": 0,
+        "obj": 65743,
+        "q": 340282366920938463463374607431768211540
+      },
+      {
+        "err": 0,
+        "hp": 212,
+        "sp": 0,
+        "obj": 65743,
+        "q": 131098
+      },
+      {
+        "err": 0,
+        "hp": 212,
+        "sp": 0,
+        "obj": 65743,
+        "q": 131098
+      },
+      {
+        "err": 0,
+        "hp": 212,
+        "sp": 0,
+        "obj": 65743,
+        "q": 131072
+      },
+      {
+        "err": 0,
+        "hp": 214,
+        "sp": 0,
+        "obj": 65743,
+        "q": 7
+      },
+      {
+        "err": 0,
+        "hp": 214,
+        "sp": 0,
+        "obj": 65743,
+        "q": 262151
+      },
+      {
+        "err": 0,
+        "hp": 214,
+        "sp": 0,
+        "obj": 65743,
+        "q": 393216
+      },
+      {
+        "err": 0,
+        "hp": 214,
+        "sp": 0,
+        "obj": 65743,
+        "q": 131072
+      },
+      {
+        "err": 0,
+        "hp": 216,
+        "sp": 0,
+        "obj": 65743,
+        "q": 9
+      },
+      {
+        "err": 0,
+        "hp": 216,
+        "sp": 0,
+        "obj": 65743,
+        "q": 262153
+      },
+      {
+        "err": 0,
+        "hp": 216,
+        "sp": 0,
+        "obj": 65743,
+        "q": 680564733841876926926749214863536436045
+      },
+      {
+        "err": 0,
+        "hp": 216,
+        "sp": 0,
+        "obj": 65743,
+        "q": 34359738375
+      }
+    ],
+    "idle": {
+      "err": 0,
+      "done": 0,
+      "hp": 216,
+      "sp": 0,
+      "obj": 65743,
+      "q": 34359738375
+    }
+  },
+  "bitstream": {
+    "path": "build/m3_board.bit",
+    "sha256": "f4ca307566135759e2cf2354fc912e82ab71520ece64b658adbfe7660e63d318",
+    "manifest": "build/m3_board.inputs.json",
+    "manifest_sha256": "6a653292dec6536181e5caec48221fae4b334155a218f43746c05a37df7d398e",
+    "pins": {
+      "uart_rx": "M13",
+      "uart_tx": "P11",
+      "clk": "P6"
+    },
+    "top": "lisp15.m3_board:M3Board",
+    "fmax": {
+      "$glbnet$clk$TRELLIS_IO_IN": {
+        "achieved_mhz": 50.296749114990234,
+        "constraint_mhz": 25
+      }
+    },
+    "utilization": {
+      "DCCA": {
+        "available": 56,
+        "used": 1
+      },
+      "DP16KD": {
+        "available": 56,
+        "used": 16
+      },
+      "TRELLIS_COMB": {
+        "available": 24288,
+        "used": 3598
+      },
+      "TRELLIS_FF": {
+        "available": 24288,
+        "used": 1234
+      },
+      "TRELLIS_IO": {
+        "available": 197,
+        "used": 3
+      }
+    }
+  },
+  "program": {
+    "cmd": [
+      "openFPGALoader",
+      "-b",
+      "colorlight",
+      "--cable-index",
+      "1",
+      "--freq",
+      "100000",
+      "build/.verified-m3_board.bit"
+    ],
+    "returncode": 0,
+    "done": true,
+    "tail": "Loading: [==================================================] 100.00%\nDone\nDisable configuration: DONE",
+    "artifact": "build/m3_board.bit",
+    "artifact_sha256": "f4ca307566135759e2cf2354fc912e82ab71520ece64b658adbfe7660e63d318",
+    "loader_file": "build/.verified-m3_board.bit",
+    "loader_file_bytes": 619457
+  },
+  "checks": [
+    {
+      "name": "IDENT",
+      "ok": true
+    },
+    {
+      "name": "seq 0",
+      "ok": true,
+      "got": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 207,
+        "sp": 0,
+        "obj": 0,
+        "q": 17180131406
+      },
+      "want": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 207,
+        "sp": 0,
+        "obj": 0,
+        "q": 17180131406
+      }
+    },
+    {
+      "name": "seq 1",
+      "ok": true,
+      "got": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 208,
+        "sp": 0,
+        "obj": 65743,
+        "q": 17180131406
+      },
+      "want": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 208,
+        "sp": 0,
+        "obj": 65743,
+        "q": 17180131406
+      }
+    },
+    {
+      "name": "seq 2",
+      "ok": true,
+      "got": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 208,
+        "sp": 0,
+        "obj": 65743,
+        "q": 7
+      },
+      "want": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 208,
+        "sp": 0,
+        "obj": 65743,
+        "q": 7
+      }
+    },
+    {
+      "name": "seq 3",
+      "ok": true,
+      "got": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 208,
+        "sp": 0,
+        "obj": 65743,
+        "q": 131072
+      },
+      "want": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 208,
+        "sp": 0,
+        "obj": 65743,
+        "q": 131072
+      }
+    },
+    {
+      "name": "seq 4",
+      "ok": true,
+      "got": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 208,
+        "sp": 0,
+        "obj": 65743,
+        "q": 65539
+      },
+      "want": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 208,
+        "sp": 0,
+        "obj": 65743,
+        "q": 65539
+      }
+    },
+    {
+      "name": "seq 5",
+      "ok": true,
+      "got": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 208,
+        "sp": 0,
+        "obj": 65743,
+        "q": 33558529
+      },
+      "want": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 208,
+        "sp": 0,
+        "obj": 65743,
+        "q": 33558529
+      }
+    },
+    {
+      "name": "seq 6",
+      "ok": true,
+      "got": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 208,
+        "sp": 0,
+        "obj": 65743,
+        "q": 340282366920938463463374607431768211540
+      },
+      "want": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 208,
+        "sp": 0,
+        "obj": 65743,
+        "q": 340282366920938463463374607431768211540
+      }
+    },
+    {
+      "name": "seq 7",
+      "ok": true,
+      "got": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 212,
+        "sp": 0,
+        "obj": 65743,
+        "q": 131098
+      },
+      "want": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 212,
+        "sp": 0,
+        "obj": 65743,
+        "q": 131098
+      }
+    },
+    {
+      "name": "seq 8",
+      "ok": true,
+      "got": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 212,
+        "sp": 0,
+        "obj": 65743,
+        "q": 131098
+      },
+      "want": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 212,
+        "sp": 0,
+        "obj": 65743,
+        "q": 131098
+      }
+    },
+    {
+      "name": "seq 9",
+      "ok": true,
+      "got": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 212,
+        "sp": 0,
+        "obj": 65743,
+        "q": 131072
+      },
+      "want": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 212,
+        "sp": 0,
+        "obj": 65743,
+        "q": 131072
+      }
+    },
+    {
+      "name": "seq 10",
+      "ok": true,
+      "got": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 214,
+        "sp": 0,
+        "obj": 65743,
+        "q": 7
+      },
+      "want": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 214,
+        "sp": 0,
+        "obj": 65743,
+        "q": 7
+      }
+    },
+    {
+      "name": "seq 11",
+      "ok": true,
+      "got": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 214,
+        "sp": 0,
+        "obj": 65743,
+        "q": 262151
+      },
+      "want": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 214,
+        "sp": 0,
+        "obj": 65743,
+        "q": 262151
+      }
+    },
+    {
+      "name": "seq 12",
+      "ok": true,
+      "got": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 214,
+        "sp": 0,
+        "obj": 65743,
+        "q": 393216
+      },
+      "want": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 214,
+        "sp": 0,
+        "obj": 65743,
+        "q": 393216
+      }
+    },
+    {
+      "name": "seq 13",
+      "ok": true,
+      "got": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 214,
+        "sp": 0,
+        "obj": 65743,
+        "q": 131072
+      },
+      "want": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 214,
+        "sp": 0,
+        "obj": 65743,
+        "q": 131072
+      }
+    },
+    {
+      "name": "seq 14",
+      "ok": true,
+      "got": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 216,
+        "sp": 0,
+        "obj": 65743,
+        "q": 9
+      },
+      "want": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 216,
+        "sp": 0,
+        "obj": 65743,
+        "q": 9
+      }
+    },
+    {
+      "name": "seq 15",
+      "ok": true,
+      "got": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 216,
+        "sp": 0,
+        "obj": 65743,
+        "q": 262153
+      },
+      "want": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 216,
+        "sp": 0,
+        "obj": 65743,
+        "q": 262153
+      }
+    },
+    {
+      "name": "seq 16",
+      "ok": true,
+      "got": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 216,
+        "sp": 0,
+        "obj": 65743,
+        "q": 680564733841876926926749214863536436045
+      },
+      "want": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 216,
+        "sp": 0,
+        "obj": 65743,
+        "q": 680564733841876926926749214863536436045
+      }
+    },
+    {
+      "name": "seq 17",
+      "ok": true,
+      "got": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 216,
+        "sp": 0,
+        "obj": 65743,
+        "q": 34359738375
+      },
+      "want": {
+        "status": 0,
+        "done": 1,
+        "err": 0,
+        "hp": 216,
+        "sp": 0,
+        "obj": 65743,
+        "q": 34359738375
+      }
+    },
+    {
+      "name": "corrupt CONS frame",
+      "ok": true,
+      "got": {
+        "status": 1,
+        "err": 0,
+        "done": 0,
+        "hp": 216,
+        "sp": 0,
+        "obj": 65743,
+        "q": 34359738375
+      },
+      "want": {
+        "status": 1,
+        "err": 0,
+        "done": 0,
+        "hp": 216,
+        "sp": 0,
+        "obj": 65743,
+        "q": 34359738375
+      }
+    },
+    {
+      "name": "unknown 0x21 frame",
+      "ok": true,
+      "got": {
+        "status": 2,
+        "err": 0,
+        "done": 0,
+        "hp": 216,
+        "sp": 0,
+        "obj": 65743,
+        "q": 34359738375
+      },
+      "want": {
+        "status": 2,
+        "err": 0,
+        "done": 0,
+        "hp": 216,
+        "sp": 0,
+        "obj": 65743,
+        "q": 34359738375
+      }
+    },
+    {
+      "name": "READ_HEAP after controls",
+      "ok": true,
+      "got": {
+        "status": 0,
+        "err": 0,
+        "done": 1,
+        "hp": 216,
+        "sp": 0,
+        "obj": 65743,
+        "q": 34359738375
+      },
+      "want": {
+        "status": 0,
+        "err": 0,
+        "done": 1,
+        "hp": 216,
+        "sp": 0,
+        "obj": 65743,
+        "q": 34359738375
+      }
+    }
+  ],
+  "seconds": 52.69
+}

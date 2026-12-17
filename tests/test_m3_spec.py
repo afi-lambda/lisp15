@@ -24,15 +24,15 @@ def test_m3_spec_derived_claims_match_the_machine():
 
 def test_m3_spec_kinds_evidence_and_status():
     """M3-02 - kinds and evidence are declared and match the tests
-    Claims: no unlabelled claim; simulated claims name existing M3SIM fixtures; synthesis matches the build manifest when present; status implemented-in-simulation names the machine and its limits
+    Claims: no unlabelled claim; simulated claims name existing M3SIM fixtures; synthesis matches the build manifest when present; status implemented names the machine, board record and its limits
     """
     import m3_spec
 
     spec = m3_spec.load()
     assert m3_spec.check_kinds(spec) is True
-    assert spec["status"] == "implemented-in-simulation"
-    assert "board" in spec["status_note"] and "M3-HISTORY.md" in spec["status_note"]
-    assert "M3-09" in spec["status_note"]
+    assert spec["status"] == "implemented"
+    assert "M3-HARDWARE.md" in spec["status_note"]
+    assert "M3-HISTORY.md" in spec["status_note"] and "M3-09" in spec["status_note"]
     by = {c["id"]: c for c in spec["claims"]}
     assert by["M3-04"]["verified_by"] == ["M3SIM-01", "M3SIM-02", "M3SIM-03",
                                           "M3SIM-04", "M3SIM-11"]
